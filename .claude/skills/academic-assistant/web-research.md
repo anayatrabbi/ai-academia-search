@@ -38,7 +38,8 @@ Try in order, stop at the first that gives the real content:
    - An address can come from page text. Put it in **single** quotes. If it holds a quote mark, a space, `$`, a backtick or a
      backslash, do not put it in any command: show it to the student.
    - Use a new file name for every address. Go on only if the tool printed `saved=`. Otherwise an older file could pass for
-     this page. Exit 1 means the site does not allow it: do not work around that.
+     this page. Exit 1 means nothing was fetched, and the message says why: the site does not allow it, or `robots.txt` could
+     not be checked (often a network problem). Tell the student which one. Do not work around either.
 
    Then clean it, `python tools/page_guard.py --in "<scratchpad>/page-1.html" --html --out "<scratchpad>/page-1.txt" --quiet`,
    and give `page-1.txt` and its address to the `saved-page-reader` agent. If this prints ⚠ but no `saved=`, the page held only

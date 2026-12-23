@@ -8,7 +8,8 @@ Input `$ARGUMENTS`: nothing (up to 10 unchecked options), words to filter by, `-
 ## 1. Choose
 Run `python tools/opportunities.py sweep`, then
 `python tools/opportunities.py candidates --limit 10` (add `--all` or `--focus "<words>"`).
-Nothing eligible: say so, show what is closing soon, offer /search, stop.
+Nothing eligible: say so, show what is closing soon, offer /search, stop. If saved options were set aside after failed
+reads, say that too and offer `/rank --all`.
 Read `profile/profile.md`, `evaluation.md` and `web-research.md`.
 
 ## 2. Read, then judge
@@ -44,7 +45,13 @@ Write all results to one temporary JSON file, then
 `python tools/opportunities.py score --results <file>` and `python tools/report.py shortlist`.
 If `errors` is not empty, fix and run those again. Never hide an option that failed to save.
 
+**Nothing in `ranked`** (no page could be read, or all closed or excluded): do not run the shortlist. There are no numbers, so
+show sections 4 and 5 below, any unconfirmed date that is close, and end with: "Open these links yourself, or try /rank again
+later. For steps on one now, type /guide and its name." An option that failed three times is set aside; `/rank --all` brings it back.
+
 ## 5. Show
+With a ranking:
+
 1. **My advice** in two or three sentences: which one to three to work on, and why. Weigh deadline and effort, not only score.
 2. The ranked table from the tool: number, name, match, funding, deadline and days left, main gap.
 3. For the top three: why it fits, what is missing, the extra step.

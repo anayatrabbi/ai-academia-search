@@ -111,6 +111,14 @@ class Opportunities(Base):
         for expected in ("unreachable", "unreachable", "check_manually"):
             self.assertEqual(self.opp("score", data=[down])[1]["unreachable"][0]["status"], expected)
 
+    def test_all_brings_back_options_that_could_not_be_read(self):
+        # Three bad connections must not remove an option for good.
+        key = self.add()
+        for _ in range(3):
+            self.opp("score", data=[{"key": key, "status": "unreachable", "reason": "site offline"}])
+        self.assertEqual(self.opp("candidates")[1]["eligible"], 0)
+        self.assertEqual([c["key"] for c in self.opp("candidates", "--all")[1]["candidates"]], [key])
+
     def test_sweep_closes_warns_and_remembers_yearly_awards(self):
         self.add()
         self.assertEqual(self.opp("sweep", today="2026-12-25")[1]["closing_soon"][0]["days_left"], 21)
@@ -214,6 +222,22 @@ class Guide(Base):
         self.guide["steps"][0]["do"] = ["word " * 40]
         self.assertIn("split this long sentence", report.check_guide(self.guide)[1][0])
 
+    def test_a_source_nobody_opened_is_shown_as_not_opened(self):
+        # The tool used to demand a date, so a page nobody had read showed as "checked today".
+        self.guide["sources"].append({"title": "Full call", "url": "https://gov.example/call", "checked": None})
+        self.assertEqual(report.check_guide(self.guide)[0], [])
+        self.assertIn('Full call</a> <span class="warn small">not opened', report.render_guide(self.guide))
+
+    def test_a_fact_from_an_unopened_source_cannot_be_verified(self):
+        def change(g):
+            fact = next(f for f in g["facts"] if f["status"] == "verified")
+            g["sources"].append({"title": "Full call", "url": fact["source_url"], "checked": None})
+            g["sources"] = [s for s in g["sources"] if s["url"] != fact["source_url"] or s["checked"] is None]
+        self.assertIn("was not opened", self.errors(change))
+
+    def test_a_source_must_say_whether_it_was_opened(self):
+        self.assertIn("needs title, url and checked", self.errors(lambda g: g["sources"][0].pop("checked")))
+
     def test_text_is_escaped(self):
         self.guide["title"] = "<script>alert(1)</script>"
         self.assertNotIn("<script>alert", report.render_guide(self.guide))
@@ -254,6 +278,24 @@ class Pages(Base):
         self.assertIn("Early one", top)
         self.assertIn("10 January 2027", top)
         self.assertNotIn('small">, ', out.read_text(encoding="utf-8"))
+
+    def test_dashboard_lists_saved_options_nobody_has_checked(self):
+        out = self.dir / "d.html"
+        self.add()
+        key = self.add(title="Offline Award", url="https://gov.example/3", deadline=None, deadline_note="Seen in a search: 4 January")
+        for _ in range(3):
+            self.opp("score", data=[{"key": key, "status": "unreachable", "reason": "site offline"}])
+        self.call(report, "dashboard", "--out", out, *self.paths)
+        text = out.read_text(encoding="utf-8")
+        for expected in ("Saved, not checked yet", "State Award", "Offline Award", "Seen in a search: 4 January"):
+            self.assertIn(expected, text)
+
+    def test_dashboard_keeps_the_unconfirmed_date_note_after_starting(self):
+        key = self.add(deadline=None, deadline_note="Seen in a search: 4 January")
+        self.call(tracker, "set", "--key", key, "--title", "State Award", "--status", "preparing", *self.paths[2:])
+        out = self.dir / "d.html"
+        self.call(report, "dashboard", "--out", out, *self.paths)
+        self.assertIn("Seen in a search: 4 January", out.read_text(encoding="utf-8"))
 
     def test_document_limits_and_placeholders(self):
         path = self.dir / "s.md"

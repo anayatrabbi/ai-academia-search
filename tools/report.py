@@ -118,9 +118,16 @@ def check_guide(g):
     for i, word in enumerate(rows("glossary"), 1):
         if not text_of(word.get("term")) or not text_of(word.get("meaning")):
             errors.append(f"glossary {i}: needs term and meaning")
+    unopened = set()
     for i, src in enumerate(rows("sources", 1), 1):
-        if not text_of(src.get("title")) or not is_web_url(src.get("url")) or not parse_day(src.get("checked")):
-            errors.append(f"source {i}: needs title, url and checked (YYYY-MM-DD)")
+        opened = "checked" in src and (src["checked"] is None or parse_day(src["checked"]))
+        if not text_of(src.get("title")) or not is_web_url(src.get("url")) or not opened:
+            errors.append(f"source {i}: needs title, url and checked (YYYY-MM-DD, or null if nobody could open it)")
+        elif src["checked"] is None:
+            unopened.add(src["url"])
+    for i, fact in enumerate(g.get("facts") if isinstance(g.get("facts"), list) else [], 1):
+        if isinstance(fact, dict) and fact.get("status") == "verified" and fact.get("source_url") in unopened:
+            errors.append(f"fact {i}: its source was not opened, so it cannot be 'verified'")
     for name in ("watch_out", "ask_them"):
         if not isinstance(g.get(name) or [], list) or not all(text_of(v) for v in g.get(name) or []):
             errors.append(f"{name} must be a list of sentences")
@@ -235,7 +242,9 @@ def render_guide(g):
     if g.get("glossary"):
         out.append("<h2>Words explained</h2>" + table(("Word", "Meaning"), [(e(w["term"]), e(w["meaning"])) for w in g["glossary"]]))
     out.append("<h2>Sources</h2><ul>" + "".join(
-        f'<li>{link(s["url"], s["title"])} <span class="soft small">checked {nice(s["checked"])}</span></li>' for s in g["sources"]) + "</ul>")
+        f'<li>{link(s["url"], s["title"])} ' + (f'<span class="soft small">checked {nice(s["checked"])}</span></li>' if s["checked"]
+                                                 else '<span class="warn small">not opened</span></li>')
+        for s in g["sources"]) + "</ul>")
     out.append(f'<p class="soft small">Written {nice(g["prepared"])}. Rules and dates change. Open the official page again before you pay or submit. '
                "This is guidance, not a promise of admission, funding or a visa.</p>")
     return page(f'{g["title"]}: application guide', "\n".join(out), script=SCRIPT, lang=g.get("language", "en"))
@@ -294,7 +303,7 @@ def render_dashboard(doc, rows, today):
     def with_early_date(row):
         # The tracker stores only the final deadline; an earlier required date lives with the saved opportunity.
         saved = doc["items"].get(row["key"], {})
-        return describe(row, today) | {k: saved.get(k) for k in ("act_by", "act_by_note")}
+        return describe(row, today) | {k: saved.get(k) for k in ("act_by", "act_by_note", "deadline_note")}
 
     def next_date(row):
         first = row["act_by"]
@@ -308,6 +317,7 @@ def render_dashboard(doc, rows, today):
                      and not any(g["verdict"] == "FAIL" for g in i["gates"].values())), key=lambda i: -i["score"])
     watch = [i for k, i in doc["items"].items() if i["status"] == "closed" and i.get("recurring") and k not in started]
     done = [r for r in rows if r["status"] not in OPEN]
+    unchecked = [i for k, i in doc["items"].items() if i["status"] in ("new", "unreachable", "check_manually") and k not in started]
 
     def name(r):
         return f'{link(r["url"], r["title"])}<br><span class="soft small">{place(r)}</span>'
@@ -327,6 +337,8 @@ def render_dashboard(doc, rows, today):
          [(name(r), e(r["status"].capitalize()), f'{r["days_quiet"]} days' if r["days_quiet"] is not None else "", note(r)) for r in sent]),
         ("Good options not started", ("Option", "Match", "Funding", "Next date"),
          [(name(i), f'<strong>{i["score"]}</strong> {e(i["verdict"])}', FUND.get(i.get("funding"), ""), when_cell(i, today)) for i in ranked]),
+        ("Saved, not checked yet", ("Option", "Funding", "Deadline, not confirmed"),
+         [(name(i), FUND.get(i.get("funding"), ""), when_cell(i, today)) for i in unchecked]),
         ("Closed now, usually opens again", ("Option", "Last deadline"), [(name(i), nice(i.get("deadline")) or "Not known") for i in watch]),
         ("Finished", ("Application", "Result"), [(name(r), e(r["status"].replace("_", " ").capitalize())) for r in done]))
     shown = [f"<h2>{title}</h2>" + table(heads, cells) for title, heads, cells in sections if cells]

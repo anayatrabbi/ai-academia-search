@@ -125,7 +125,7 @@ def tracked(path):
 
 def cmd_candidates(args):
     doc, in_tracker = load(args.state), tracked(args.tracker)
-    wanted = ("new", "unreachable", "ranked") if args.all else ("new", "unreachable")
+    wanted = ("new", "unreachable", "ranked", "check_manually") if args.all else ("new", "unreachable")
     focus = norm(args.focus)
     pool = []
     for key, item in doc["items"].items():

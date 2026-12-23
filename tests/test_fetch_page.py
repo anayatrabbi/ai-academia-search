@@ -324,6 +324,24 @@ class RobotsGate(FetchPageFixture):
         self.assertIn("escalation step 4", out)
         self.assertFalse(self.out.exists())
 
+    def test_a_failed_robots_check_is_not_reported_as_a_refusal_by_the_site(self):
+        # A network failure used to read "robots.txt does not permit this path",
+        # so the student was told that the site had said no.
+        fetch_page.gate = lambda url: (1, "UNCONFIRMED (curl exit 56) - do not retry, go to escalation step 4")
+        code, out, err = self.run_main(f"{self.base}/ok.html", "--out", str(self.out))
+        self.assertEqual(code, 1)
+        self.assertIn("could not check robots.txt", out)
+        self.assertNotIn("does not permit", out)
+        self.assertIn("escalation step 4", out)
+        self.assertFalse(self.out.exists())
+
+    def test_refusal_messages_speak_about_study_pages(self):
+        for verdict in ("DISALLOWED for *", "UNCONFIRMED (curl exit 56)"):
+            fetch_page.gate = lambda url, verdict=verdict: (1, verdict)
+            _, out, _ = self.run_main(f"{self.base}/ok.html", "--out", str(self.out))
+            self.assertIn("another official page", out)
+            self.assertNotIn("employer", out)
+
     def test_gate_sees_the_requested_url(self):
         self.run_main(f"{self.base}/ok.html", "--out", str(self.out))
         self.assertEqual(self.gate_calls, [f"{self.base}/ok.html"])
