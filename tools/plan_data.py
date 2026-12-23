@@ -16,7 +16,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from common import ROOT, UserError, locked, norm, read_json, run, slugify, write_atomic
+from common import ROOT, UserError, locked, norm, parse_day, read_json, run, slugify, write_atomic
 
 STORES = {"progress": "applications", "papers": "papers", "referees": "referees"}
 PAPER_STATUS = ("todo", "ready")
@@ -27,18 +27,50 @@ def store_path(root, name):
     return root / "data" / f"{name}.json"
 
 
+def _step_ok(step):
+    return isinstance(step, dict) and isinstance(step.get("id"), str) and isinstance(step.get("title"), str) and isinstance(step.get("done"), bool)
+
+
+ENTRY_OK = {
+    "progress": lambda v: isinstance(v.get("steps"), list) and all(map(_step_ok, v["steps"])),
+    "papers": lambda v: isinstance(v.get("name"), str) and isinstance(v.get("needed_by"), dict) and v.get("status") in PAPER_STATUS
+    and all(isinstance(n, dict) for n in v["needed_by"].values()),
+    "referees": lambda v: isinstance(v.get("name"), str) and isinstance(v.get("applications"), dict)
+    and all(isinstance(a, dict) and a.get("status") in REFEREE_STATUS for a in v["applications"].values()),
+}
+
+
 def read_store(root, name):
     path, part = store_path(root, name), STORES[name]
     if not path.exists():  # older data folders have none of these files
         return {}
     doc = read_json(path)
-    if not isinstance(doc, dict) or not isinstance(doc.get(part), dict):
+    if (not isinstance(doc, dict) or not isinstance(doc.get(part), dict)
+            or not all(isinstance(v, dict) and ENTRY_OK[name](v) for v in doc[part].values())):
         raise UserError(f"{path} is damaged. It was not changed. Fix it or move it away, then try again")
     return doc[part]
 
 
 def save_store(root, name, value):
     write_atomic(store_path(root, name), json.dumps({STORES[name]: value}, ensure_ascii=False, indent=2) + "\n")
+
+
+def load_guide(path):
+    """A guide.json with only usable values. It is written by the AI or by hand, so nothing is taken on trust."""
+    guide = read_json(path)
+    if not isinstance(guide, dict) or not isinstance(guide.get("steps"), list) or not all(isinstance(s, dict) for s in guide["steps"]):
+        raise UserError(f"{path} does not look like a guide")
+
+    def listed(name):
+        return [v for v in guide[name] if isinstance(v, dict)] if isinstance(guide.get(name), list) else []
+
+    def words(value):
+        return value if isinstance(value, str) else None
+
+    steps = [{**s, "title": str(s.get("title") or ""), "id": words(s.get("id")), "when": words(s.get("when")),
+              "finish_by": s["finish_by"].strip() if parse_day(s.get("finish_by")) else None} for s in guide["steps"]]
+    return {**guide, "title": words(guide.get("title")), "steps": steps, "facts": listed("facts"),
+            "documents": [d for d in listed("documents") if words(d.get("name")) and norm(d["name"])]}
 
 
 def guide_steps(progress, key, guide):
@@ -48,12 +80,14 @@ def guide_steps(progress, key, guide):
     Saved data is not changed here.
     """
     old = progress.get(key, {}).get("steps", [])
-    steps = [s for s in guide.get("steps") or [] if isinstance(s, dict)]
+    steps = guide.get("steps", [])
     by_id = {s["id"]: s for s in old}
     matches, used = [None] * len(steps), set()
     for number, step in enumerate(steps):  # ids first, so a moved title cannot steal one
-        wanted = step.get("id")
-        if isinstance(wanted, str) and wanted in by_id and wanted not in used:
+        wanted = step["id"]
+        if wanted and wanted not in by_id:
+            wanted = slugify(wanted, 40)  # the form it was saved in
+        if wanted in by_id and wanted not in used:
             matches[number] = by_id[wanted]
             used.add(wanted)
     for number, step in enumerate(steps):
@@ -64,18 +98,17 @@ def guide_steps(progress, key, guide):
                 used.add(match["id"])
     taken, out = set(by_id), []
     for step, match in zip(steps, matches):
-        title = str(step.get("title") or "")
+        title = step["title"]
         if match:
             ident = match["id"]
         else:
-            wanted = step.get("id") if isinstance(step.get("id"), str) else None
-            base = slugify(wanted or title, 40)
+            base = slugify(step["id"] or title, 40)
             ident, extra = base, 2
             while ident in taken:
                 ident, extra = f"{base}-{extra}", extra + 1
         taken.add(ident)
         out.append({"id": ident, "title": title, "done": bool(match and match["done"]), "done_on": match.get("done_on") if match else None,
-                    "finish_by": step.get("finish_by"), "when": step.get("when"), "after_deadline": step.get("after_deadline") is True})
+                    "finish_by": step["finish_by"], "when": step["when"], "after_deadline": step.get("after_deadline") is True})
     return out
 
 
@@ -91,20 +124,21 @@ def sync_guide(root, key, guide):
         progress[key] = {"steps": steps}
         for paper in papers.values():
             paper["needed_by"].pop(key, None)
-        for doc in guide.get("documents") or []:
+        for doc in guide["documents"]:
             ident = slugify(doc["name"])
             paper = papers.setdefault(ident, {"name": doc["name"], "status": "todo", "set_by_student": False, "needed_by": {}})
-            paper["needed_by"][key] = {"how": doc.get("how"), "optional": doc.get("status") == "optional"}
-            if doc.get("status") == "ready" and not paper["set_by_student"]:
-                paper["status"] = "ready"
-        papers = {i: p for i, p in papers.items() if p["needed_by"] or p["set_by_student"]}
+            paper["needed_by"][key] = {"how": doc.get("how"), "optional": doc.get("status") == "optional", "ready": doc.get("status") == "ready"}
+        for paper in papers.values():
+            if not paper.get("set_by_student"):  # what the guides say now, so a correction takes "ready" back
+                paper["status"] = "ready" if any(n.get("ready") for n in paper["needed_by"].values()) else "todo"
+        papers = {i: p for i, p in papers.items() if p["needed_by"] or p.get("set_by_student")}
         save_store(root, "progress", progress)
         save_store(root, "papers", papers)
 
 
 def read_guide(root, key):
     path = root / "documents" / "applications" / key / "guide.json"
-    return read_json(path) if path.is_file() else None
+    return load_guide(path) if path.is_file() else None
 
 
 def show(value):
@@ -113,12 +147,7 @@ def show(value):
 
 def cmd_guide(args):
     path = args.infile.resolve()
-    guide = read_json(path)
-    if not isinstance(guide, dict) or not isinstance(guide.get("steps"), list):
-        raise UserError(f"{path} is not a guide")
-    if any(not isinstance(d, dict) or not isinstance(d.get("name"), str) for d in guide.get("documents") or []):
-        raise UserError(f"{path}: every document needs a name")
-    sync_guide(args.root, path.parent.name, guide)
+    sync_guide(args.root, path.parent.name, load_guide(path))
     return cmd_show(argparse.Namespace(root=args.root, key=path.parent.name))
 
 

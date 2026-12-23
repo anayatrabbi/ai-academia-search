@@ -294,6 +294,75 @@ class Calendar(Base):
         self.assertEqual(self.call("calendar", "--out", self.root / "x.py")[0], 1)
 
 
+class Reviewed(Base):
+    """One test for each fault the reviewer found."""
+
+    def test_next_uses_the_same_deadline_as_the_timeline(self):
+        self.put({KEY: saved(deadline="2027-03-01", checked="2026-12-30", act_by=None)}, [application(deadline="2027-01-10")])
+        self.put_guide(guide(deadline="2027-01-10"))
+        self.assertEqual(self.ok("today", today=date(2027, 1, 20))["next"]["what"], "Ask your referees")
+
+    def test_late_steps_after_the_deadline_are_missed(self):
+        value = guide()
+        value["steps"][2]["finish_by"] = "2027-04-01"
+        self.put(rows=[application(status="admitted")])
+        self.put_guide(value)
+        self.assertEqual([e["what"] for e in self.ok("today", today=date(2027, 4, 5))["missed"]], ["Wait for the result"])
+
+    def test_an_id_written_in_the_guide_keeps_its_tick(self):
+        value = guide()
+        value["steps"][0]["id"] = "ask_refs"
+        self.ok("guide", "--in", self.put_guide(value))
+        self.ok("tick", "--key", KEY, "--step", self.steps()[0]["id"])
+        value["steps"][0]["title"] = "Ask two people"
+        self.ok("guide", "--in", self.put_guide(value))
+        self.assertTrue(self.steps()[0]["done"])
+
+    def test_odd_guides_do_not_crash(self):
+        self.put(rows=[application()])
+        for odd in ({"steps": 5}, {"steps": ["x"]}, [], {"steps": [], "facts": 5}, {"steps": [], "documents": [{"how": "x"}, "y"]},
+                    {"steps": [{"title": "A", "finish_by": 20270105}, {"title": "B", "finish_by": "2027-01-05"}]},
+                    {"steps": [{"title": "A", "finish_by": "mid January", "id": 7}], "documents": 5}):
+            self.put_guide(odd)
+            for command in (["today"], ["timeline"], ["calendar"], ["show", "--key", KEY], ["tick", "--key", KEY, "--step", "a"]):
+                code, _, err = self.call(*command)
+                self.assertNotIn("Traceback", err, (odd, command))
+                self.assertIn(code, (0, 1), (odd, command))
+        self.put_guide({"steps": [{"title": "Fresh", "finish_by": "mid January"}]})
+        self.assertIsNone(self.ok("today")["next"]["date"])
+
+    def test_damaged_entries_are_reported_not_crashed_on(self):
+        for name, content in (("progress", {"applications": {KEY: {"steps": [{"title": "x"}]}}}), ("papers", {"papers": {"p": {"name": "p"}}}),
+                              ("referees", {"referees": {"r": {"name": "r"}}})):
+            common.write_atomic(self.data / f"{name}.json", json.dumps(content))
+            self.put_guide(guide())
+            code, _, err = self.call("show", "--key", KEY)
+            self.assertEqual(code, 1, name)
+            self.assertIn(f"{name}.json", err)
+            (self.data / f"{name}.json").unlink()
+
+    def test_a_different_date_in_the_tracker_is_shown_too(self):
+        self.put({KEY: saved(act_by=None)}, [application(deadline="2027-04-15")])
+        found = [(e["date"], e["confirmed"]) for e in timeline.timeline(self.root, TODAY)["events"]]
+        self.assertEqual(found, [("2027-02-24", True), ("2027-04-15", False)])
+
+    def test_only_the_deadline_fact_confirms_the_deadline(self):
+        self.put_guide(guide(facts=[{"label": "Deadline", "status": "unverified"}, {"label": "Nomination deadline", "status": "verified"}]))
+        self.assertEqual([e["confirmed"] for e in timeline.timeline(self.root, TODAY)["events"] if e["kind"] == "deadline"], [False])
+
+    def test_a_corrected_guide_takes_ready_back(self):
+        for status in ("ready", "todo"):
+            self.ok("guide", "--in", self.put_guide(guide(documents=[{"name": "Passport", "how": "x", "status": status}])))
+        self.assertEqual(self.ok("show")["papers"][0]["status"], "todo")
+
+    def test_every_calendar_entry_has_its_own_id(self):
+        value = guide()
+        value["steps"][0]["title"] = "Deadline"
+        self.put_guide(value)
+        ids = [l for l in ics_file.render(timeline.timeline(self.root, TODAY)["events"], TODAY).split("\r\n") if l.startswith("UID:")]
+        self.assertEqual(len(ids), len(set(ids)))
+
+
 class Words(unittest.TestCase):
     def test_shared_word_list(self):
         words = json.loads((ROOT / "tools" / "words.json").read_text(encoding="utf-8"))["words"]
