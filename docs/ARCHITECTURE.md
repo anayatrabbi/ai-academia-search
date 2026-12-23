@@ -200,7 +200,8 @@ so next year's round counts as a new option.
 | Text in a web page runs as code in a report | All text is escaped, and only http and https links are allowed |
 
 **Known weak points today**
-1. The reader agents are chosen by instructions, not forced by a permission. `/apply`, `/gaps` and `/setup` do not use them yet.
+1. The reader agents are chosen by instructions, not forced by a permission. `/apply`, `/interview`, `/outcome`, `/gaps`, `/setup`
+   and the `application-reviewer` agent do not use them yet. `saved-page-reader` is only told, not forced, to open no private file.
 2. Settings and rules lower the risk. They do not make it zero.
 3. Two programs saving the same file at the same moment could lose one change. This matters once the screen app exists. Session 7 fixes this.
 4. What the student types is sent to the AI provider. This cannot be avoided in this design.

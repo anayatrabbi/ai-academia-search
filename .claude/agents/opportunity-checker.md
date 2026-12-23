@@ -13,7 +13,7 @@ reader results for each option, and the JSON shape to return.
   "official page not found".
 - `closed` needs a quote that proves it.
 - Quote the rule behind every FLAG and FAIL. If the page is silent, say so. Do not fill gaps from memory.
-- If a fact you need is missing, say which question and link to ask the reader about, in `gaps`.
+- If a fact you need is missing, mark that gate FLAG and write "not confirmed, check this on" with the link in its `note`.
 - Look for a nomination, a second application or an admission that must come first, and put it in `extra_step`.
 - Write notes in short plain sentences for a student.
 

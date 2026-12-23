@@ -121,6 +121,12 @@ class Agents(unittest.TestCase):
                 self.assertIn("page-reader", text)
                 self.assertFalse(re.search(r"\bWebFetch\b|\bWebSearch\b|fetch_page", text))
 
+    def test_an_address_from_a_page_cannot_reach_the_shell(self):
+        """Inside double quotes the shell runs $( ) and backticks."""
+        text = (ROOT / ".claude/skills/academic-assistant/web-research.md").read_text(encoding="utf-8")
+        self.assertIn("fetch_page.py '<url>'", text)
+        self.assertNotIn('fetch_page.py "<url>"', text)
+
 
 if __name__ == "__main__":
     unittest.main()

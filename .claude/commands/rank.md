@@ -30,7 +30,7 @@ Each option comes back as:
  "funding": "full|partial|tuition_only|none|unknown", "funding_note": "",
  "gates": {"eligibility": {"verdict": "PASS|FLAG|FAIL", "note": ""}, "timing": {}, "funding": {}},
  "scores": {"academic": 0, "funding": 0, "alignment": 0, "feasibility": 0},
- "strengths": ["up to 3"], "gaps": ["up to 3, each with what to do"], "guard": "page_guard first line"}
+ "strengths": ["up to 3"], "gaps": ["up to 3, each with what to do"], "guard": "the reader's warnings in one line, or empty"}
 ```
 `closed` needs proof on the page. A page that will not open is `unreachable`, never closed.
 Notes, strengths and gaps are read by the student: follow `plain-language.md`.
