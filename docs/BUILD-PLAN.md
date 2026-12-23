@@ -20,7 +20,7 @@ If a session gets long or confused, say `Write what is left under this session i
 
 | # | Session | Needs | Status |
 |---|---|---|---|
-| 1 | Project guards | | To do |
+| 1 | Project guards | | Done |
 | 2 | Safe page reader | 1 | To do |
 | 3 | First full journey | 2 | To do |
 | 4 | Shared data for the screens | 3 | To do |
