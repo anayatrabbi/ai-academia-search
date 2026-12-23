@@ -49,7 +49,7 @@ Rules implemented (RFC 9309), deliberately on the cautious side:
     up the budget, but it has no timeout of its own
 
 Usage:  python3 tools/robots_check.py <url>
-Exit 0 = the retry may proceed. Exit 1 = do not retry; go to escalation step 3.
+Exit 0 = the retry may proceed. Exit 1 = do not retry; go to escalation step 4.
 """
 
 import ipaddress, os, socket, subprocess, sys, time
@@ -328,14 +328,14 @@ def gate(url):
     # Only http(s) with a host is a page this tool can have a policy for; any
     # other input fails closed before curl is asked anything.
     if parts.scheme not in ('http', 'https'):
-        return 1, f'UNCONFIRMED (unsupported URL scheme {parts.scheme!r}) - do not retry, go to step 3'
+        return 1, f'UNCONFIRMED (unsupported URL scheme {parts.scheme!r}) - do not retry, go to escalation step 4'
     if not parts.netloc:
-        return 1, 'UNCONFIRMED (no host in the URL) - do not retry, go to step 3'
+        return 1, 'UNCONFIRMED (no host in the URL) - do not retry, go to escalation step 4'
     path = unquote(parts.path) or '/'
     if parts.query:
         path += '?' + unquote(parts.query)
     if len(path) > MAX_PATH:
-        return 1, f'UNCONFIRMED (path longer than {MAX_PATH} characters) - do not retry, go to step 3'
+        return 1, f'UNCONFIRMED (path longer than {MAX_PATH} characters) - do not retry, go to escalation step 4'
     robots = f'{parts.scheme}://{parts.netloc}/robots.txt'
     body, last = None, 'no attempt'
     for ua in ('Claude-User', BROWSER):
@@ -355,12 +355,12 @@ def gate(url):
             body = text; break
         last = 'HTTP %d' % code
     if body is None:
-        return 1, 'UNCONFIRMED (%s) - do not retry, go to step 3' % last
+        return 1, 'UNCONFIRMED (%s) - do not retry, go to escalation step 4' % last
     groups, seen = _groups(body), {}
     # Without a Claude-User group both checks read the same '*' rules.
     for a in ('Claude-User', '*') if 'claude-user' in groups else ('Claude-User',):
         if not _allowed(groups, a, path, seen):
-            return 1, f'DISALLOWED for {a} - do not retry, go to step 3'
+            return 1, f'DISALLOWED for {a} - do not retry, go to escalation step 4'
     return 0, 'ALLOWED - robots.txt permits this path'
 
 def _force_utf8_output() -> None:

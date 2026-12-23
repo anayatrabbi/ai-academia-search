@@ -47,7 +47,8 @@ unescaped, whitespace folded), capped at
 --max-chars (default 6000), after a `--- text ---` line. A saved body that is
 not valid UTF-8 is decoded by the charset the page declares (page_decode.py).
 
-Exit codes: 0 fetched; 1 refused by robots policy (go to escalation step 4);
+Exit codes: 0 fetched; 1 not fetched because robots.txt refuses the path or could not
+be checked (go to escalation step 4);
 2 usage or transport error.
 """
 
@@ -270,11 +271,9 @@ def main(argv=None) -> int:
             rc, message = gate(current)
             print(message)
             if rc != 0:
-                print(
-                    "fetch_page: refused - robots.txt does not permit this path, so the "
-                    "browser-header retry does not run. Go to escalation step 4: search for "
-                    "the employer's own posting."
-                )
+                why = ("could not check robots.txt, so nothing was fetched. The site did not say no"
+                       if message.startswith("UNCONFIRMED") else "refused - robots.txt does not permit this path")
+                print(f"fetch_page: {why}. Go to escalation step 4: search for another official page.")
                 return 1
             if deadline is None:
                 deadline = time.monotonic() + TIMEOUT_SECONDS
