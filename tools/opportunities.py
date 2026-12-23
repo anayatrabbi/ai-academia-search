@@ -16,7 +16,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from common import (CLOSING_SOON_DAYS, STATE, TRACKER, UserError, clean_url, is_web_url, norm,
+from common import (CLOSING_SOON_DAYS, STATE, TRACKER, UserError, clean_url, is_web_url, locked, norm,
                     parse_day, read_json, run, slugify, write_atomic)
 from tracker import read_rows
 
@@ -302,6 +302,9 @@ def main(argv=None):
     p.add_argument("ref")
     p.set_defaults(func=cmd_show)
     args = parser.parse_args(argv)
+    if args.func in (cmd_add, cmd_score, cmd_sweep):  # they read, change and save
+        with locked(args.state):
+            return args.func(args)
     return args.func(args)
 
 

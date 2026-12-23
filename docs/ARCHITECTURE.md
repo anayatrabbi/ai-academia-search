@@ -92,13 +92,15 @@ send anything. If a bad web page tricks one, it can do little harm.
 |---|---|
 | `opportunities.py` | The list of options: `add`, `candidates`, `score`, `sweep`, `show` |
 | `tracker.py` | The applications: `set`, `list` |
+| `plan_data.py` | Ticked steps, papers, referees, "today", all dates, the calendar file |
+| `timeline.py`, `ics_file.py` | Join all dates; write them as a calendar file. Used by `plan_data.py` |
 | `report.py` | Checks and builds pages and PDFs: `guide`, `shortlist`, `dashboard`, `doc` |
 | `fetch_page.py` | Opens a page the way a browser does. It can only read, never send |
 | `robots_check.py` | Checks that the site allows this |
 | `page_guard.py` | Removes hidden text and warns about text that gives orders to an AI |
 | `page_decode.py` | Reads pages saved in old text formats |
 | `grade.py` | Estimates a German grade |
-| `common.py` | Shared helpers: dates, web addresses, safe saving |
+| `common.py` | Shared helpers: dates, web addresses, safe saving and the lock |
 
 ### Layer 6: private data
 
@@ -107,6 +109,7 @@ send anything. If a bad web page tricks one, it can do little harm.
 | `profile/profile.md` | Who the student is | the AI in `/setup`, after a yes |
 | `data/opportunities.json` | Every option found | `opportunities.py` only |
 | `data/tracker.csv` | Every application started | `tracker.py` only |
+| `data/progress.json`, `papers.json`, `referees.json` | Ticked steps, papers across applications, referees | `plan_data.py` only |
 | `documents/applications/<key>/` | Guide, statement, CV, emails | the AI and `report.py` |
 
 Git ignores all of these, so they are not uploaded with the project. A test checks this.
@@ -203,7 +206,7 @@ so next year's round counts as a new option.
 1. The reader agents are chosen by instructions, not forced by a permission. `/apply`, `/interview`, `/outcome`, `/gaps`, `/setup`
    and the `application-reviewer` agent do not use them yet. `saved-page-reader` is only told, not forced, to open no private file.
 2. Settings and rules lower the risk. They do not make it zero.
-3. Two programs saving the same file at the same moment could lose one change. This matters once the screen app exists. Session 7 fixes this.
+3. The data tools take a lock before they change a data file. Files the AI writes itself, such as `profile.md` and `guide.json`, have no lock.
 4. What the student types is sent to the AI provider. This cannot be avoided in this design.
 
 ## 7. The planned screen app
@@ -228,6 +231,7 @@ When the AI is needed, it shows the exact command to copy. This keeps it free, p
 | File | Protects |
 |---|---|
 | `test_tools.py` | Saving, scoring, dates, guides, reports |
+| `test_plan_data.py` | The lock, ticks, papers, referees, dates, the calendar file |
 | `test_docs.py` | Instructions and tools say the same thing, private files stay private |
 | `test_page_reader.py` | Reader agents cannot change anything, trap pages are flagged |
 | `test_fetch_page.py`, `test_robots_check.py`, `test_page_guard.py`, `test_page_decode.py` | Safe page reading |
