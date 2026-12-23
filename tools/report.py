@@ -21,6 +21,7 @@ from pathlib import Path
 
 from common import CLOSING_SOON_DAYS, ROOT, STATE, TRACKER, UserError, is_web_url, parse_day, read_json, run, write_atomic
 from opportunities import load, view
+from plan_data import load_guide, sync_guide
 from tracker import OPEN, describe, read_rows
 
 REPORTS = ROOT / "reports"
@@ -472,6 +473,9 @@ def cmd_guide(args):
         print(f"plainer: {w}")
     if errors:
         raise UserError("guide not written:\n  - " + "\n  - ".join(errors))
+    folder = args.infile.resolve().parent  # <project>/documents/applications/<key>
+    if folder.parent.name == "applications" and folder.parent.parent.name == "documents":
+        sync_guide(folder.parents[2], folder.name, load_guide(args.infile))  # remembers ticks and papers across rebuilds
     return finish(args.out or args.infile.with_suffix(".html"), render_guide(guide))
 
 

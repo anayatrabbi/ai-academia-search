@@ -36,6 +36,9 @@ write the guide only if the student still wants it. If the deadline has passed, 
 Create `documents/applications/<key>/guide.json` by `guide-format.md`, then run
 `python tools/report.py guide --in documents/applications/<key>/guide.json`. Fix what it reports, including every "plainer" line.
 
+Rebuilding a guide: keep the old `"id"` of every step that is still the same job, so the student's ticks stay.
+The ids are listed by `python tools/plan_data.py show --key <key>`. Building the guide saves its steps and papers.
+
 ## 5. Check it as the student
 Read your guide again and ask: could they do step 1 tonight? Does any step need something from a later step? Is every date before
 the real one? Is every "verified" fact in a reader's quote from the page you linked? Correct and rebuild.

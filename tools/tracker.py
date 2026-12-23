@@ -12,7 +12,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from common import TRACKER, UserError, parse_day, run, write_atomic
+from common import TRACKER, UserError, locked, parse_day, run, write_atomic
 
 FIELDS = ["key", "title", "provider", "country", "status", "deadline", "submitted", "last_news", "url", "folder", "notes"]
 OPEN = ("preparing", "submitted", "interview", "waitlisted", "admitted", "awarded")
@@ -46,6 +46,11 @@ def write_rows(path, rows):
 
 
 def cmd_set(args):
+    with locked(args.tracker):
+        return set_row(args)
+
+
+def set_row(args):
     rows = read_rows(args.tracker)
     row = next((r for r in rows if r["key"] == args.key), None)
     created = row is None

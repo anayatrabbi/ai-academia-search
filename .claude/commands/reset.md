@@ -8,7 +8,7 @@ Input `$ARGUMENTS`: `profile`, `search`, `documents` or `all`. If empty, ask.
 | Part | Files |
 |---|---|
 | `profile` | `profile/profile.md` |
-| `search` | `data/opportunities.json`, `data/tracker.csv`, everything in `reports/` except `.gitkeep` |
+| `search` | `data/opportunities.json`, `data/tracker.csv`, `data/progress.json`, `data/papers.json`, `data/referees.json` (ticked steps, papers, referees), everything in `reports/` except `.gitkeep` |
 | `documents` | everything in `documents/` except `README.md` and `.gitkeep` files |
 
 1. List the exact files that exist, with sizes. Say that this cannot be undone and offer to copy them to another folder first.

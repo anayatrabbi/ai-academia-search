@@ -9,7 +9,10 @@ Input `$ARGUMENTS`: a name and what happened, or nothing to see the list.
 2. Record it: `python tools/tracker.py set --key <key> --status <status> --note "<short fact>"`.
    Open: `preparing submitted interview waitlisted admitted awarded`. Finished: `accepted rejected declined withdrawn no_response`.
    For `submitted`, add `--submitted <date>` if it was not today. For news that changes nothing, use `--news`.
-3. Say what to do now, as short steps:
+   If they finished a step or a paper, or a referee moved on, record it too:
+   `python tools/plan_data.py show --key <key>` lists them, then `tick --key <key> --step <id>`, `paper --name "..." --status ready`
+   or `referee --name "..." --key <key> --status <to_ask|asked|agreed|sent|declined>`.
+3. Say what to do now, as short steps (`python tools/plan_data.py today` shows missed dates and who has not answered):
    - **submitted**: save the confirmation and copies of all files; when results are expected; what else is due (references, nomination, second application).
    - **interview**: offer /interview.
    - **admitted or awarded**: read the offer with them. List what must be accepted by when, what is not paid, conditions, visa steps from the

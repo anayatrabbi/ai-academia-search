@@ -11,7 +11,8 @@ Find the option with `python tools/opportunities.py show`. If its folder has no 
 Read `profile/profile.md`, the guide, `documents.md` and `plain-language.md`. Open the official document rules again: length, questions, format, AI policy.
 If they cannot be opened, ask the student to paste them. Without them, say that the AI rule is **not checked** and that some
 programmes forbid AI-written text, and offer an outline and questions. Write a full draft only if the student still asks for it.
-List which documents this application needs and which exist. Ask which to start with; suggest the slowest (usually the reference request).
+List which documents this application needs and which exist: `python tools/plan_data.py show --key <key>` gives the saved steps,
+papers and referees. Ask which to start with; suggest the slowest (usually the reference request).
 
 If the guide has an eligibility result of "You do not meet this", say so before writing anything and ask whether to continue.
 
@@ -32,7 +33,12 @@ Reject any that add facts the student has not confirmed.
 `python tools/report.py doc --in <file>.md --max-words N --max-pages N`, using the official limits. Open the PDF with `Read` and look at
 every page. Fix cut-off lines, a heading alone at the page end, or a last page with two lines.
 
-## 6. Show
+## 6. Save and show
+Only what the student has said: a paper they have finished, `python tools/plan_data.py paper --name "<name as listed>" --status ready`;
+a referee, `python tools/plan_data.py referee --name "..." --role "..." --key <key> --status to_ask` (`asked` only after they sent
+the request themselves). A draft you wrote is not ready until they say so.
+
+Then show:
 - the files, with word and page counts against the limits
 - a checklist of the official rules: met or not met
 - sentences the student must check because only they know if they are true
