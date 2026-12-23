@@ -1,0 +1,40 @@
+---
+description: Write your statement, CV, reference requests and emails for one option
+---
+# /apply
+
+Input `$ARGUMENTS`: a number or name, and optionally one document (`statement`, `cv`, `reference`, `professor`, `plan`).
+The agent prepares. **The student submits.** Never log in, fill in, pay or send for them.
+
+## 1. Prepare
+Find the option with `python tools/opportunities.py show`. If its folder has no `guide.json`, or that guide is over 14 days old, do /guide first.
+Read `profile/profile.md`, the guide, `documents.md` and `plain-language.md`. Open the official document rules again: length, questions, format, AI policy.
+List which documents this application needs and which exist. Ask which to start with; suggest the slowest (usually the reference request).
+
+If the guide has an eligibility result of "You do not meet this", say so before writing anything and ask whether to continue.
+
+## 2. Ask before writing
+For a statement, ask up to five questions the profile cannot answer: what started the interest, the project they are proudest of and
+their own part in it, why this programme, the plan after, anything the reader may question. Wait for the answers. Save new facts to the
+profile under "Facts confirmed later".
+
+## 3. Draft
+Follow `documents.md`. Save Markdown in `documents/applications/<key>/`. Mark a missing fact as `[ADD: what is needed]`; the PDF tool
+refuses to print while one remains.
+
+## 4. Review with fresh eyes
+Send the drafts, the official rules and the relevant profile facts to the `application-reviewer` agent. Apply corrections that are true.
+Reject any that add facts the student has not confirmed.
+
+## 5. Build
+`python tools/report.py doc --in <file>.md --max-words N --max-pages N`, using the official limits. Open the PDF with `Read` and look at
+every page. Fix cut-off lines, a heading alone at the page end, or a last page with two lines.
+
+## 6. Show
+- the files, with word and page counts against the limits
+- a checklist of the official rules: met or not met
+- sentences the student must check because only they know if they are true
+- what is still missing before submission
+
+Say: "Read it aloud and change what does not sound like you. An interviewer may ask about any line."
+Then: "When you have submitted it, type /outcome <name> submitted."

@@ -1,0 +1,23 @@
+{
+  "permissions": {
+    "allow": [
+      "Skill(academic-assistant)",
+      "Bash(python tools/opportunities.py:*)", "Bash(python3 tools/opportunities.py:*)",
+      "Bash(python tools/tracker.py:*)", "Bash(python3 tools/tracker.py:*)",
+      "Bash(python tools/report.py:*)", "Bash(python3 tools/report.py:*)",
+      "Bash(python tools/grade.py:*)", "Bash(python3 tools/grade.py:*)",
+      "Bash(python tools/fetch_page.py:*)", "Bash(python3 tools/fetch_page.py:*)",
+      "Bash(python tools/robots_check.py:*)", "Bash(python3 tools/robots_check.py:*)",
+      "Bash(python tools/page_guard.py:*)", "Bash(python3 tools/page_guard.py:*)"
+    ],
+    "ask": [
+      "Edit(.claude/**)", "Edit(tools/**)", "Edit(.github/**)", "Bash(git push:*)"
+    ],
+    "deny": [
+      "Read(.env)", "Read(.env.*)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)",
+      "Bash(curl -d:*)", "Bash(curl --data:*)", "Bash(curl -F:*)", "Bash(curl --form:*)", "Bash(curl -T:*)",
+      "Bash(curl --upload-file:*)", "Bash(curl -X POST:*)", "Bash(curl -X PUT:*)", "Bash(curl --request POST:*)",
+      "Bash(wget --post-data:*)", "Bash(wget --post-file:*)", "Bash(scp:*)", "Bash(sftp:*)", "Bash(ssh:*)", "Bash(nc:*)"
+    ]
+  }
+}

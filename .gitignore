@@ -1,0 +1,22 @@
+# Personal data. Everything the agent writes about a student is ignored.
+/profile/*
+!/profile/PROFILE.template.md
+/data/*
+!/data/.gitkeep
+/reports/*
+!/reports/.gitkeep
+/documents/**
+!/documents/**/
+!/documents/README.md
+!/documents/**/.gitkeep
+
+.env
+.env.*
+.claude/settings.local.json
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
