@@ -28,7 +28,7 @@ install. Edge or Chrome is used to make PDFs.
 
 1. Get the project: click **Code → Download ZIP** and unzip it, or
    ```
-   git clone https://github.com/<owner>/AI-Academic-Search
+   git clone https://github.com/anayatrabbi/ai-academia-search
    ```
 2. Open a terminal in that folder and type `claude`.
 3. Type `/setup` and answer the questions. "Skip" and "I don't know" are fine.
