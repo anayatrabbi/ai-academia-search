@@ -4,7 +4,8 @@ description: Tell the agent who you are and what you want to study (start here)
 # /setup
 
 Build `profile/profile.md`. Ask in simple words, a few questions at a time, and explain why when it is not obvious.
-Input: `$ARGUMENTS` may name one part to change (for example `tests`, `money`, `countries`). Then ask only about that part.
+Input: `$ARGUMENTS` may name one part to change (for example `tests`, `money`, `countries`). Then ask only about that part, save it,
+skip the rest of this file, and say: "Type /rank --all to check your saved options again."
 
 ## 1. Start
 - Read `profile/profile.md` if it exists. Never overwrite confirmed facts without asking.
@@ -24,6 +25,8 @@ Ask these first, in one message, so a search can start quickly:
 If the student already said some of this, do not ask again. Confirm it.
 
 ## 3. Then, step by step
+- Name and email (they sign the documents), and phone if a form will need it.
+- Lowest passing grade, thesis or main project, main courses, skills and languages.
 - Start date, and what they want to do afterwards.
 - English or other tests: score and date, or planned date. If none, ask whether their degree was taught in English.
 - Work and research: hours and dates, because some awards count hours.

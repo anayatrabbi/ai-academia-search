@@ -7,7 +7,7 @@ Input `$ARGUMENTS`: nothing (use the profile), a country, a subject, or a type (
 Words typed here override the profile for this search only.
 
 Read `profile/profile.md` (missing: run /setup first), then `web-research.md`, `sources.md`, and `home/<country>.md` in
-`.claude/skills/academic-assistant/`.
+`.claude/skills/academic-assistant/`. No `home/` file for their country: say so and carry on.
 
 Never open an outside page or run a web search in this session. `page-reader` agents do both, as `web-research.md` says.
 Give them addresses, searches, questions, citizenship, degree and subject. Never the profile.
@@ -31,6 +31,10 @@ Ask `page-reader` for: exact name, who gives it, level, who can apply, what it p
 Look for the **hidden extra step** (`evaluation.md`). If only an aggregator could be read, save it with `source_type: "aggregator"`;
 /rank must confirm it later. Save only what a reader returned, and report its `warnings`.
 
+**No official page opens** (blocked, site down, no connection): still save what the search found. Use `source_type: "aggregator"`
+even for an official address, because nobody has read it. Set `funding: "unknown"`, `deadline: null`, and put any date in
+`deadline_note` as "seen in a search, not checked: ...".
+
 ## 4. Save
 Write a JSON array to a temporary file outside the project, then `python tools/opportunities.py add --results <file>`:
 ```json
@@ -50,6 +54,7 @@ Write a JSON array to a temporary file outside the project, then `python tools/o
 A table of new results, best first: number, name (linked), country, what it pays, deadline with days left, one reason it fits, one thing to check.
 Then, in plain words:
 - anything closing within 21 days
+- any **unconfirmed** date within 30 days, with the link: "check this today", because the countdown cannot see it
 - any option that needs a nomination or a second application
 - what you could not open or confirm
 

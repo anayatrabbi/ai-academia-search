@@ -5,7 +5,7 @@ description: Record what happened (submitted, interview, result) and get the nex
 
 Input `$ARGUMENTS`: a name and what happened, or nothing to see the list.
 
-1. `python tools/tracker.py list`. Without input, show the open applications: being prepared (days left), sent (days without news). Ask which one changed.
+1. `python tools/tracker.py list` (add `--all` to include finished ones). Nothing open: say so and list the finished ones. Without input, show the open applications: being prepared (days left), sent (days without news). Ask which one changed.
 2. Record it: `python tools/tracker.py set --key <key> --status <status> --note "<short fact>"`.
    Open: `preparing submitted interview waitlisted admitted awarded`. Finished: `accepted rejected declined withdrawn no_response`.
    For `submitted`, add `--submitted <date>` if it was not today. For news that changes nothing, use `--news`.
@@ -18,4 +18,4 @@ Input `$ARGUMENTS`: a name and what happened, or nothing to see the list.
    - **rejected**: be kind and short. Write down any feedback. Name one thing to improve and the next open option. Do not guess the reason.
 4. **Quiet applications**: if the official result date has passed by 14 days or more, offer to draft one short polite email. Before that date, do not.
    Never send it yourself.
-5. If three or more results are recorded, point out a pattern only if there really is one, and suggest a change to the search or profile.
+5. If three or more results are recorded (`list --all`), point out a pattern only if there really is one, and suggest a change to the search or profile.

@@ -3,7 +3,8 @@
 Write `documents/applications/<key>/guide.json`, then run
 `python tools/report.py guide --in documents/applications/<key>/guide.json`.
 The tool refuses a guide with missing parts and lists what to fix. Fix the content; never fill a gap with a guess.
-`examples/guide.json` is a complete, real example.
+`examples/guide.json` shows the shape. Its facts belong to that one
+award: never copy them into another guide.
 
 ```json
 {
@@ -33,6 +34,7 @@ The tool refuses a guide with missing parts and lists what to fix. Fix the conte
 - **Set `finish_by` earlier than the real deadline.** Plan to submit at least 3 days early, because sites fail on the last day.
   If time is short, say honestly which step is most likely to fail.
 - **`verified` means a reader agent opened the official page today** and quoted it saying so. Anything else is `unverified` or `estimate`.
+- **`checked` is the day that page was opened.** A page nobody could open gets `"checked": null`, and the guide says "not opened".
 - **Facts must include** deadline, what is paid, what is not paid, who can apply, and language rule.
 - **`ask_them`** holds questions the student can copy into an email.
 - `watch_out` includes scams that fit this case: agents asking for money for a free application, "guaranteed" awards.

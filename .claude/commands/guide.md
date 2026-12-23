@@ -3,12 +3,13 @@ description: Get a step-by-step application guide for one option, in plain langu
 ---
 # /guide
 
-Input `$ARGUMENTS`: a number from the last ranking, a name, or a web address.
+Input `$ARGUMENTS`: a number from the last ranking, a name, or a web address. Numbers exist only after /rank has ranked
+something; otherwise use the name.
 
 ## 1. Find it
 `python tools/opportunities.py show "<number or name>"`. For a web address, have `page-reader` read it, save it with `add` as in /search, then continue.
 Read `profile/profile.md`, and from `.claude/skills/academic-assistant/`: `web-research.md`, `evaluation.md`, `plain-language.md`,
-`guide-format.md`, `home/<country>.md`.
+`guide-format.md`, `home/<country>.md` (if there is one).
 
 ## 2. Have the official rules read fully, today
 Never open an outside page in this session. Ask `page-reader` agents to read the main page, the full call or handbook (often a PDF),
@@ -22,6 +23,10 @@ Do not work from the ranking notes. Ask for:
 - all routes that must happen: admission, scholarship, nomination, interview
 - the rule on AI-written text, if any
 - visa steps for the student's citizenship, from the study country's government site
+
+**No official page opens:** tell the student, and ask them to open it and paste the text (`web-research.md`, step 5). If they
+want a guide anyway, make step 1 "Read the official call", mark every fact `unverified`, give each unread source
+`"checked": null`, and set `deadline` to null with a `deadline_note` saying how to find the date.
 
 ## 3. Decide honestly
 Run the gates again. If a gate is FAIL, stop: explain the quoted rule, suggest what would change it or a better option, and
@@ -37,6 +42,7 @@ the real one? Is every "verified" fact in a reader's quote from the page you lin
 
 ## 6. Track and show
 `python tools/tracker.py set --key <key> --title "..." --provider "..." --country "..." --status preparing --deadline <date> --url <url> --folder documents/applications/<key>`
+(no confirmed deadline: leave `--deadline` out).
 
 In the chat give: can you apply, the deadline in their time, what is paid and not paid, **the first three steps**, the biggest risk, what
 could not be confirmed, and the path to `guide.html`. End with: "Type /apply <number> and I will help you write the documents."

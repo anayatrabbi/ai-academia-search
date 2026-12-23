@@ -3,7 +3,7 @@ description: Practise for a scholarship, admission or visa interview
 ---
 # /interview
 
-Input `$ARGUMENTS`: a number or name from your applications, and optionally `visa`.
+Input `$ARGUMENTS`: the name of one of your applications, and optionally `visa`.
 
 1. `python tools/tracker.py list`. Match the application. Read its folder: the guide and the exact documents that were sent. Answers must agree with them.
 2. Ask the date, format, length, language and who will be there. Skip what is known.

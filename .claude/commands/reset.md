@@ -14,4 +14,5 @@ Input `$ARGUMENTS`: `profile`, `search`, `documents` or `all`. If empty, ask.
 1. List the exact files that exist, with sizes. Say that this cannot be undone and offer to copy them to another folder first.
 2. Wait for a clear yes to that list. "OK" to an earlier question does not count.
 3. Delete only the listed files. Never use a wildcard above these folders, and never touch the template, `.git` or any other file.
-4. List what is left, to confirm.
+4. Remove application folders that are now empty: their names show what the student applied for.
+5. List what is left, to confirm.

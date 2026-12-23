@@ -3,12 +3,14 @@ description: Write your statement, CV, reference requests and emails for one opt
 ---
 # /apply
 
-Input `$ARGUMENTS`: a number or name, and optionally one document (`statement`, `cv`, `reference`, `professor`, `plan`).
+Input `$ARGUMENTS`: a number from the last ranking or a name, and optionally one document (`statement`, `cv`, `reference`, `professor`, `plan`).
 The agent prepares. **The student submits.** Never log in, fill in, pay or send for them.
 
 ## 1. Prepare
 Find the option with `python tools/opportunities.py show`. If its folder has no `guide.json`, or that guide is over 14 days old, do /guide first.
 Read `profile/profile.md`, the guide, `documents.md` and `plain-language.md`. Open the official document rules again: length, questions, format, AI policy.
+If they cannot be opened, ask the student to paste them. Without them, say that the AI rule is **not checked** and that some
+programmes forbid AI-written text, and offer an outline and questions. Write a full draft only if the student still asks for it.
 List which documents this application needs and which exist. Ask which to start with; suggest the slowest (usually the reference request).
 
 If the guide has an eligibility result of "You do not meet this", say so before writing anything and ask whether to continue.
