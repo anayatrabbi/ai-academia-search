@@ -45,4 +45,4 @@ the real one? Is every "verified" fact in a reader's quote from the page you lin
 (no confirmed deadline: leave `--deadline` out).
 
 In the chat give: can you apply, the deadline in their time, what is paid and not paid, **the first three steps**, the biggest risk, what
-could not be confirmed, and the path to `guide.html`. End with: "Type /apply <number> and I will help you write the documents."
+could not be confirmed, and the path to `guide.html`. End with: "Type /apply <number or name> and I will help you write the documents."

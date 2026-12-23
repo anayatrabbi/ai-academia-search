@@ -8,7 +8,8 @@ Input `$ARGUMENTS`: nothing (up to 10 unchecked options), words to filter by, `-
 ## 1. Choose
 Run `python tools/opportunities.py sweep`, then
 `python tools/opportunities.py candidates --limit 10` (add `--all` or `--focus "<words>"`).
-Nothing eligible: say so, show what is closing soon, offer /search, stop.
+Nothing eligible: say so, show what is closing soon, offer /search, stop. If saved options were set aside after failed
+reads, say that too and offer `/rank --all`.
 Read `profile/profile.md`, `evaluation.md` and `web-research.md`.
 
 ## 2. Read, then judge
