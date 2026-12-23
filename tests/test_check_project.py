@@ -129,14 +129,16 @@ class CheckProject(unittest.TestCase):
 
     def test_other_files_that_can_run_code(self):
         for name in (".mcp.json", ".claude/settings.local.json", ".claude/hooks/start.sh", "tools/.claude/settings.json", ".vscode/tasks.json",
-                     ".Claude/settings.json", ".claude/commands/run.py", ".devcontainer/devcontainer.json", ".cursor/mcp.json", ".envrc"):
+                     ".claude/commands/run.py", ".devcontainer/devcontainer.json", ".cursor/mcp.json", ".envrc"):
             with self.subTest(name):
-                if name.startswith(".Claude"):  # the same file as .claude on Windows, so only the index can hold it
-                    blob = git(self.root, "hash-object", "-w", "--stdin", text="{}")
-                    git(self.root, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
-                else:
-                    self.write(name, "{}")
+                self.write(name, "{}")
                 self.assertFails(name, "run")
+
+    def test_claude_folder_in_other_letters(self):
+        """The same folder as .claude on Windows, so only git's own list can hold both."""
+        blob = git(self.root, "hash-object", "-w", "--stdin", text="{}")
+        git(self.root, "-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", f"100644,{blob},.Claude/settings.json")
+        self.assertFails(".Claude/settings.json", "run")
 
     def test_links_and_nested_repositories(self):
         blob = git(self.root, "hash-object", "-w", "--stdin", text="../outside")
