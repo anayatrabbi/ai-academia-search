@@ -121,7 +121,7 @@ def sync_guide(root, key, guide):
         kept = {s["id"] for s in steps}
         # A ticked step that left the guide is remembered, in case the next rebuild brings it back.
         steps += [{**s, "gone": True} for s in old if s["id"] not in kept and s["done"]]
-        progress[key] = {"steps": steps}
+        progress[key] = {**progress.get(key, {}), "steps": steps}
         for paper in papers.values():
             paper["needed_by"].pop(key, None)
         for doc in guide["documents"]:
@@ -165,6 +165,17 @@ def tick(root, key, ident, done, today):
         step.update(done=done, done_on=today.isoformat() if done else None)
         save_store(root, "progress", progress)
     return step
+
+
+def tick_early(root, key, day, done):
+    """The early date of an option (act_by) was met. A new date asks again."""
+    with locked(store_path(root, "progress")):
+        progress = read_store(root, "progress")
+        entry = progress.setdefault(key, {"steps": []})
+        entry.pop("early_done", None)
+        if done:
+            entry["early_done"] = day
+        save_store(root, "progress", progress)
 
 
 def cmd_tick(args):

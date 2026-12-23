@@ -11,7 +11,9 @@ The model finds and judges; this file remembers, compares dates and does the
 arithmetic, so a long list never has to be read into the conversation.
 """
 import argparse
+import hashlib
 import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -257,7 +259,16 @@ def cmd_sweep(args):
     return 0
 
 
+def code(key):
+    """A short name for one entry with no words from a web page in it, safe to copy into a command."""
+    return "id-" + hashlib.sha1(key.encode("utf-8", "replace")).hexdigest()[:10]
+
+
 def resolve(doc, ref):
+    if re.fullmatch(r"id-[0-9a-f]{10}", ref):
+        found = next((k for k in doc["items"] if code(k) == ref), None)
+        if found:
+            return found
     if ref.isdigit():
         if not 1 <= int(ref) <= len(doc["last_ranking"]):
             raise UserError(f"no number {ref} in the last ranking ({len(doc['last_ranking'])} entries)")

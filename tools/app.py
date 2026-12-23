@@ -10,18 +10,20 @@ import hashlib
 import hmac
 import json
 import re
+import math
 import secrets
 import sys
+import threading
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from common import ROOT, UserError, is_web_url, parse_day, read_json, run
-from opportunities import load, next_due
-from plan_data import guide_steps, read_store, tick
-from timeline import read_guides, today_view
-from tracker import OPEN, read_rows
+from opportunities import code, load
+from plan_data import guide_steps, read_store, tick, tick_early
+from timeline import left_out, read_guides, timeline, today_view
+from tracker import FINAL, OPEN, read_rows
 
 WEB = Path(__file__).resolve().parent / "web"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
@@ -62,8 +64,34 @@ def goal(root):
     return found if any(found.values()) else None
 
 
+def damaged_file(root):
+    """The name of the first saved file that cannot be used, or None."""
+    def saved_options():
+        for item in load(root / "data" / "opportunities.json")["items"].values():
+            if not all(isinstance(item.get(k), str) for k in ("title", "url", "status")):
+                raise UserError("an entry has no title, url or status")
+            score = item.get("score")
+            if score is not None and not (isinstance(score, (int, float)) and math.isfinite(score)):
+                raise UserError("a score is not a number")
+
+    def applications():
+        if any(r["status"] not in OPEN + FINAL for r in read_rows(root / "data" / "tracker.csv")):
+            raise UserError("a row has no known status")
+
+    checks = [("opportunities.json", saved_options), ("tracker.csv", applications)]
+    checks += [(f"{name}.json", lambda name=name: read_store(root, name)) for name in ("progress", "papers", "referees")]
+    for name, check in checks:
+        try:
+            check()
+        except Exception as exc:  # any way of being unreadable counts
+            print(f"damaged data: {name}: {exc!r}", file=sys.stderr)
+            return name
+    return None
+
+
 def options(root, today, guides):
     doc = load(root / "data" / "opportunities.json")
+    events = timeline(root, today)["events"]  # one rule for dates, the same as on Today
     rows = {r["key"]: r for r in read_rows(root / "data" / "tracker.csv")}
     out = []
     for key in {**doc["items"], **rows}:
@@ -79,18 +107,21 @@ def options(root, today, guides):
             status = "unreachable"
         else:
             status = "not_started"
-        due = next_due(item, today) or parse_day(item.get("deadline")) or parse_day(row.get("deadline"))
+        dates = [e for e in events if e["key"] == key and e["kind"] in ("act_by", "deadline", "saved_deadline")]
+        ahead = [e for e in dates if not e["passed"] and not (e["kind"] == "act_by" and e["done"])]
+        chosen = ahead[0] if ahead else next((e for e in dates if e["kind"] == "deadline"), None)
+        day = chosen["date"] if chosen else item.get("deadline") or row.get("deadline")
+        due, early = parse_day(day), bool(chosen) and chosen["kind"] == "act_by"
         url = item.get("url") or row.get("url")
         number = doc["last_ranking"].index(key) + 1 if key in doc["last_ranking"] else None
-        # Only our own letters and numbers are copied: a title or key from a web page could hold orders.
-        name = str(number) if number else re.sub(r"[^\w-]+", "-", key).strip("-")
+        # A key is made from words on a web page, which could hold orders. Copy a number or a code instead.
+        name = str(number) if number else code(key)
         out.append({"key": key, "title": item.get("title") or row.get("title") or key,
                     "place": ", ".join(v for v in (item.get("provider") or row.get("provider"), item.get("country") or row.get("country")) if v),
                     "score": item.get("score") if item.get("status") == "ranked" else None, "verdict": item.get("verdict"),
                     "funding": item.get("funding") or "unknown", "funding_note": item.get("funding_note"),
                     "date": due.isoformat() if due else None, "days_left": (due - today).days if due else None,
-                    "early": bool(due) and due.isoformat() == item.get("act_by") and item.get("act_by") != item.get("deadline"),
-                    "date_note": item.get("act_by_note") if due and due.isoformat() == item.get("act_by") else item.get("deadline_note"),
+                    "early": early, "date_note": item.get("act_by_note") if early else item.get("deadline_note"),
                     "checked": item.get("checked") if item.get("source_type") == "official" else None,
                     "url": url if is_web_url(url) else None, "status": status, "why_not": failed[0] if failed else None,
                     "has_guide": key in guides and (root / "documents" / "applications" / key / "guide.html").is_file(),
@@ -101,32 +132,42 @@ def options(root, today, guides):
 
 
 def steps_to_show(root, guides, rows):
-    """Every guide step of an open application, so a tick can always be seen and undone."""
-    progress = read_store(root, "progress")
+    """Guide steps that are due or ticked, so a tick can always be seen and undone."""
+    items, progress = load(root / "data" / "opportunities.json")["items"], read_store(root, "progress")
     out = []
     for key, guide in guides.items():
         row = rows.get(key)
-        if row and row["status"] not in OPEN:
+        if (row and row["status"] not in OPEN) or (not row and left_out(items.get(key, {}))):
             continue
+        sent = bool(row) and row["status"] != "preparing"
         title = (row or {}).get("title") or guide.get("title") or key
         for step in guide_steps(progress, key, guide):
+            if sent and not step["after_deadline"] and not step["done"]:
+                continue  # it was sent: preparing is over
             out.append({"key": key, "title": title, "step": step["id"], "what": step["title"], "date": step["finish_by"],
                         "when": step["when"], "done": step["done"]})
-    return sorted(out, key=lambda s: s["date"] or "9999")
+    return out
 
 
 def build_state(root, today):
     base = {"date": today.isoformat(), "version": version(root, today), "goal": goal(root),
             "words": read_json(Path(__file__).resolve().parent / "words.json")["words"]}
+    broken = damaged_file(root)
+    if broken:
+        return {**base, "damaged": broken}
     try:
         guides, _ = read_guides(root)
         found, rows = options(root, today, guides)
         view = today_view(root, today)
         view["steps"] = steps_to_show(root, guides, rows)
+        # An early date that has passed, or was ticked, gets its own box.
+        view["steps"] += [{"key": e["key"], "title": e["title"], "step": None, "early": True, "what": e["what"], "date": e["date"],
+                           "when": None, "done": e["done"]} for e in timeline(root, today)["events"]
+                          if e["kind"] == "act_by" and e["status"] == "preparing" and (e["passed"] or e["done"])]
+        view["steps"].sort(key=lambda s: s["date"] or "9999")
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing
         print(f"damaged data: {exc!r}", file=sys.stderr)
-        where = re.search(r"(opportunities\.json|tracker\.csv|progress\.json|papers\.json|referees\.json)", str(exc))
-        return {**base, "damaged": where[1] if where else "data"}
+        return {**base, "damaged": "data"}
     rejected = [r for r in rows.values() if r["status"] == "rejected" and parse_day(r["last_news"])
                 and (today - parse_day(r["last_news"])).days <= 14]
     open_option = next((o["key"] for o in found if o["status"] == "not_started" and (o["days_left"] is None or o["days_left"] >= 0)), None)
@@ -181,14 +222,31 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"version": version(root, today)})
         return self.send(200, build_state(root, today))
 
+    def start(self, raw):
+        """Trade the one-time key from the address for the secret. The address may be seen by other users of this computer."""
+        try:
+            data = json.loads(raw)
+            given = data["once"].encode("utf-8", "replace")
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            return self.send(403, {"error": "forbidden"})
+        with self.server.once_lock:
+            good = bool(self.server.once) and hmac.compare_digest(given, self.server.once.encode())
+            if good:
+                self.server.once = None
+        return self.send(200, {"token": self.server.token}) if good else self.send(403, {"error": "forbidden"})
+
     def do_POST(self):
         length = self.headers.get("Content-Length") or "0"
         length = int(length) if length.isdigit() else -1
         # Read before answering, or Windows may drop the answer. Never more than a little.
         raw = self.rfile.read(min(length, 1_000_000)) if length > 0 else b""
         origin = self.headers.get("Origin")
-        if (not self.ours() or not self.secret() or (origin is not None and origin != f"http://{self.headers.get('Host')}")
+        if (not self.ours() or (origin is not None and origin != f"http://{self.headers.get('Host')}")
                 or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
+            return self.send(403, {"error": "forbidden"})
+        if self.path == "/api/start":
+            return self.start(raw if length <= MAX_BODY else b"")
+        if not self.secret():
             return self.send(403, {"error": "forbidden"})
         if self.path not in ("/api/tick", "/api/open"):
             return self.send(404, {"error": "not found"})
@@ -208,9 +266,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise UserError("no guide page yet")
                 self.server.opener(page.resolve().as_uri())
             else:
-                if not isinstance(data.get("step"), str) or not isinstance(data.get("done"), bool):
-                    raise UserError("step and done are needed")
-                tick(self.server.root, key, data["step"], data["done"], self.server.today or date.today())
+                done = data.get("done")
+                if not isinstance(done, bool):
+                    raise UserError("done is needed")
+                if parse_day(data.get("early")):
+                    tick_early(self.server.root, key, data["early"], done)
+                elif isinstance(data.get("step"), str):
+                    tick(self.server.root, key, data["step"], done, self.server.today or date.today())
+                else:
+                    raise UserError("step is needed")
         except (UserError, ValueError, OSError, RecursionError) as exc:
             print(f"refused: {exc!r}", file=sys.stderr)
             return self.send(400, {"error": "not saved"})
@@ -229,7 +293,7 @@ def make_server(root=ROOT, port=PORT, today=None, opener=webbrowser.open):
     except OSError:  # busy, perhaps a copy that is still open
         server = Server(("127.0.0.1", 0), Handler)
     server.root, server.today, server.opener = Path(root), today, opener
-    server.token = secrets.token_urlsafe(32)
+    server.token, server.once, server.once_lock = secrets.token_urlsafe(32), secrets.token_urlsafe(32), threading.Lock()
     return server
 
 
@@ -241,7 +305,7 @@ def main(argv=None):
     parser.add_argument("--no-browser", action="store_true", help="only print the address")
     args = parser.parse_args(argv)
     server = make_server(args.root, args.port, args.today)
-    address = f"http://127.0.0.1:{server.server_port}/#key={server.token}"
+    address = f"http://127.0.0.1:{server.server_port}/#start={server.once}"
     print("The app is running. Keep this window open. Close it to stop the app.", flush=True)
     if args.no_browser or not webbrowser.open(address):
         print(f"Open this address in your browser:\n{address}", flush=True)

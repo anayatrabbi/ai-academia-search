@@ -4,12 +4,16 @@ const $ = (id) => document.getElementById(id);
 let words = {}, state = null, timer = 0;
 const filter = { text: "", show: "all" };
 
-// The secret arrives after the # once, then stays only in this tab.
+// The address holds a key that works once. The secret it gives stays only in this tab.
 let token = sessionStorage.getItem("key") || "";
-if (location.hash.startsWith("#key=")) {
-  token = location.hash.slice(5);
-  sessionStorage.setItem("key", token);
+async function signIn() {
+  if (!location.hash.startsWith("#start=")) return;
+  const once = location.hash.slice(7);
   history.replaceState(null, "", "#today");
+  const response = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ once }) });
+  if (!response.ok) return;
+  token = (await response.json()).token;
+  sessionStorage.setItem("key", token);
 }
 
 const t = (name, values = {}) => (words[name] || name).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
@@ -69,7 +73,7 @@ async function api(path, body) {
 
 async function setTick(step, done) {
   try {
-    await api("/api/tick", { key: step.key, step: step.step, done });
+    await api("/api/tick", step.early ? { key: step.key, early: step.date, done } : { key: step.key, step: step.step, done });
     say(t("tick.saved"));
   } catch {
     say(t("error.save"));
@@ -78,7 +82,7 @@ async function setTick(step, done) {
 }
 
 function tickRow(step) {
-  const box = el("input", { type: "checkbox", "data-focus": `tick ${step.key} ${step.step}`, onchange: (ev) => setTick(step, ev.target.checked) });
+  const box = el("input", { type: "checkbox", "data-focus": `tick ${step.key} ${step.early ? "early" : step.step}`, onchange: (ev) => setTick(step, ev.target.checked) });
   box.checked = step.done;
   const when = step.date ? t("today.finish_by", { date: dated(step.date) }) : step.when || "";
   return el("label", { class: "tick" }, box, el("span", {}, el("b", {}, step.what), el("br"),
@@ -109,9 +113,23 @@ function nextCard() {
   const coming = now.next_date;
   const pick = state.options.some((o) => o.status === "not_started") && !state.options.some((o) => o.status === "preparing");
   return el("div", { class: "card next" },
-    el("p", {}, coming ? t("today.up_to_date", { date: dated(coming.date), what: `${eventText(coming)} (${coming.title})` }) : t("today.nothing")),
+    el("p", {}, coming ? t(now.missed.length ? "today.no_step" : "today.up_to_date", { date: dated(coming.date), what: `${eventText(coming)} (${coming.title})` }) : t(now.missed.length ? "today.see_options" : "today.nothing")),
     pick ? el("p", {}, t("today.start_option")) : null,
     el("a", { class: "btn", href: "#options" }, t("today.see_options")));
+}
+
+// Once the final date has passed, one message for that application is enough: its steps no longer matter.
+function missedItems() {
+  const now = state.today;
+  const over = new Set(now.missed.filter((m) => m.kind === "deadline").map((m) => m.key));
+  const next = state.options.find((o) => o.key === state.next_option);
+  return now.missed.filter((m) => !over.has(m.key) || m.kind === "deadline").map((m) => {
+    const final = over.has(m.key);
+    const box = final ? null : now.steps.find((s) => s.key === m.key && (m.kind === "act_by" ? s.early : m.step && s.step === m.step));
+    const advice = final ? "today.missed_final" : m.kind === "act_by" ? "today.missed_early" : "today.missed_still";
+    return el("div", {}, el("p", { class: "warn" }, t("today.missed_item", { date: nice(m.date), what: eventText(m), title: m.title })),
+      el("p", {}, t(advice)), final && next ? el("p", {}, t("today.next_option", { title: next.title })) : null, box ? tickRow(box) : null);
+  });
 }
 
 function todayScreen() {
@@ -128,16 +146,9 @@ function todayScreen() {
     out.push(card(el("p", {}, t("today.rejected", { title: state.rejected })),
       option ? el("p", {}, t("today.next_option", { title: option.title })) : null));
   }
-  if (now.missed.length) {
-    out.push(el("h2", {}, t("today.missed")), card(...now.missed.map((m) => {
-      const final = state.today.missed.some((x) => x.key === m.key && x.kind === "deadline");
-      return el("div", {}, el("p", { class: "warn" }, t("today.missed_item", { date: nice(m.date), what: eventText(m), title: m.title })),
-        el("p", {}, t(final ? "today.missed_final" : "today.missed_still")),
-        m.step ? tickRow(now.steps.find((s) => s.key === m.key && s.step === m.step)) : null);
-    })));
-  }
+  if (now.missed.length) out.push(el("h2", {}, t("today.missed")), card(...missedItems()));
   out.push(nextCard());
-  const late = new Set(now.missed.map((m) => `${m.key} ${m.step}`));
+  const late = new Set(now.missed.map((m) => `${m.key} ${m.step}`));  // act_by has step null, as its box does
   const week = now.steps.filter((s) => s.date && !late.has(`${s.key} ${s.step}`) && daysUntil(s.date) >= 0 && daysUntil(s.date) <= 7);
   if (week.length) out.push(el("h2", {}, t("today.week")), card(...week.map(tickRow)));
   if (now.soon.length) out.push(el("h2", {}, t("today.soon")), card(...now.soon.map((e) => el("p", {},
@@ -242,7 +253,7 @@ async function watch() {
 }
 
 addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#key=")) { location.reload(); return; }
+  if (location.hash.startsWith("#start=")) { location.reload(); return; }
   if (!state) return;
   render();
   $("main").focus({ preventScroll: true });
@@ -251,6 +262,7 @@ addEventListener("hashchange", () => {
 
 (async () => {
   words = await (await fetch("/en.json")).json();
+  await signIn();
   await load();
   timer = setTimeout(watch, 3000);
 })();

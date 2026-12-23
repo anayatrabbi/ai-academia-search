@@ -31,6 +31,11 @@ def confirmed_by_guide(guide):
     return any(f.get("status") == "verified" and str(f.get("label")).strip().casefold() in DEADLINE_LABELS for f in guide.get("facts", []))
 
 
+def left_out(item):
+    """An option that was never started and is closed, or that the student cannot apply to."""
+    return item.get("status") == "closed" or any(g.get("verdict") == "FAIL" for g in (item.get("gates") or {}).values())
+
+
 def sources(root):
     items = load(root / "data" / "opportunities.json")["items"]
     rows = {r["key"]: r for r in read_rows(root / "data" / "tracker.csv")}
@@ -46,7 +51,7 @@ def timeline(root, today):
         item, row, guide = items.get(key, {}), rows.get(key), guides.get(key, {})
         if row and row["status"] not in OPEN:
             continue
-        if not row and (item.get("status") == "closed" or any(g.get("verdict") == "FAIL" for g in (item.get("gates") or {}).values())):
+        if not row and left_out(item):
             continue
         base = {"key": key, "title": (row or {}).get("title") or item.get("title") or guide.get("title") or key,
                 "status": row["status"] if row else None, "url": item.get("url") or (row or {}).get("url") or None}
@@ -72,7 +77,8 @@ def timeline(root, today):
         shown = [e["date"] for e in events if e["key"] == key and e["kind"] == "deadline"]
         if row and shown and parse_day(row["deadline"]) and row["deadline"] not in shown:
             add(row["deadline"], "saved_deadline", "Deadline in your list is different. Check the official page", False, sent)
-        add(item.get("act_by"), "act_by", item.get("act_by_note") or "Something is due early", checked, sent)
+        early = bool(item.get("act_by")) and progress.get(key, {}).get("early_done") == item.get("act_by")
+        add(item.get("act_by"), "act_by", item.get("act_by_note") or "Something is due early", checked, sent or early)
         if not row or row["status"] == "preparing":
             add(item.get("opens"), "opens", "Applications open", checked, bool(parse_day(item.get("opens")) and parse_day(item["opens"]) <= today))
         for step in guide_steps(progress, key, guide):
@@ -83,13 +89,13 @@ def timeline(root, today):
     return {"events": events, "problems": problems}
 
 
-def next_step(root, today, rows, guides, events):
+def next_step(root, today, items, rows, guides, events):
     """The first unticked step: the oldest date first, steps without a date last."""
     progress = read_store(root, "progress")
     found = []
     for key, guide in guides.items():
         row = rows.get(key)
-        if row and row["status"] not in OPEN:
+        if (row and row["status"] not in OPEN) or (not row and left_out(items.get(key, {}))):
             continue
         preparing = not row or row["status"] == "preparing"
         dues = [e["date"] for e in events if e["key"] == key and e["kind"] in ("deadline", "saved_deadline")]
@@ -121,7 +127,7 @@ def today_view(root, today):
             open_application = key not in rows or rows[key]["status"] in OPEN
             if entry["status"] == "asked" and since and (today - since).days >= QUIET_DAYS and open_application:
                 quiet.append({"key": key, "who": person["name"], "kind": "referee", "about": "asked for a reference, no answer", "days": (today - since).days})
-    return {"next": next_step(root, today, rows, guides, line["events"]),
+    return {"next": next_step(root, today, items, rows, guides, line["events"]),
             "week": [e for e in ahead if e["days_left"] <= 7],
             "soon": [e for e in ahead if e["kind"] != "step" and e["days_left"] <= DATES_AHEAD_DAYS],
             "missed": missed, "quiet": quiet, "next_date": ahead[0] if ahead else None, "problems": line["problems"]}

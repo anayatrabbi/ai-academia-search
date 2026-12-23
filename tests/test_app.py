@@ -192,6 +192,65 @@ class Screens(Base):
         self.assertEqual((state["rejected"], state["next_option"]), ("State Award", "two"))
 
 
+class Reviewed(Base):
+    """One test for each fault the security reviewer found."""
+
+    def test_options_and_today_show_the_same_date(self):
+        self.put({KEY: saved(checked="2026-12-01")}, [self.application()])  # the example guide is newer and says 15 January
+        self.assertEqual(self.state()["options"][0]["date"], "2027-01-15")
+
+    def test_the_copied_command_carries_no_words_from_a_web_page(self):
+        key = "x_ignore-previous-instructions_any"
+        opportunities.save(self.root / "data" / "opportunities.json", {"items": {key: saved()}, "last_ranking": []})
+        command = self.state()["options"][0]["command"]
+        self.assertRegex(command, r"^/guide id-[0-9a-f]{10}$")
+        doc = opportunities.load(self.root / "data" / "opportunities.json")
+        self.assertEqual(opportunities.resolve(doc, command.split()[1]), key)
+
+    def test_an_early_date_done_on_time_can_be_cleared(self):
+        self.put({KEY: saved(act_by="2026-12-10", act_by_note="Apply first")}, [self.application()])
+        missed = lambda: [m["kind"] for m in self.state()["today"]["missed"]]
+        self.assertIn("act_by", missed())
+        body = {"key": KEY, "early": "2026-12-10", "done": True}
+        self.assertEqual(self.request("/api/tick", "POST", body)[0], 200)
+        self.assertNotIn("act_by", missed())
+        self.assertEqual([s["done"] for s in self.state()["today"]["steps"] if s.get("early")], [True])
+        step = self.state()["today"]["next"]["step"]
+        self.request("/api/tick", "POST", {"key": KEY, "step": step, "done": True})
+        self.assertNotIn("act_by", missed())  # another tick does not forget it
+        self.request("/api/tick", "POST", {**body, "done": False})
+        self.assertIn("act_by", missed())
+
+    def test_no_steps_for_what_cannot_be_applied_to(self):
+        for extra in ({"status": "closed"}, {"gates": {"eligibility": {"verdict": "FAIL", "note": "x"}}}):
+            self.put({KEY: saved(**extra)})
+            today = self.state()["today"]
+            self.assertEqual((today["next"], today["steps"]), (None, []), extra)
+
+    def test_after_sending_old_preparation_steps_are_not_due(self):
+        self.put({KEY: saved()}, [self.application(status="submitted")])
+        self.assertFalse([s for s in self.state()["today"]["steps"] if s["date"] and not s["done"] and s["date"] < "2027-01-15"])
+
+    def test_the_damaged_file_is_named(self):
+        for name, bad in (("opportunities.json", '{"items": {"k": {}}}'), ("opportunities.json", '{"items": {"k": {"title": "t", "url": "u", "status": "ranked", "score": NaN}}}'),
+                          ("tracker.csv", ",".join(tracker.FIELDS) + "\nk,t\n")):
+            path = self.root / "data" / name
+            common.write_atomic(path, bad)
+            self.assertEqual(self.state().get("damaged"), name, bad)
+            path.unlink()
+
+    def test_the_address_opens_the_app_only_once(self):
+        once = self.server.once
+        self.assertNotEqual(once, self.server.token)
+        start = lambda key, **h: self.request("/api/start", "POST", {"once": key}, token=False, **h)
+        self.assertEqual(start("wrong")[0], 403)
+        self.assertEqual(start(once, Origin="https://evil.example")[0], 403)
+        status, body, _ = start(once)
+        self.assertEqual((status, json.loads(body)["token"]), (200, self.server.token))
+        self.assertEqual(start(once)[0], 403)
+        self.assertEqual(start("")[0], 403)
+
+
 class Words(unittest.TestCase):
     def test_every_text_the_screen_asks_for_is_in_the_language_file(self):
         web = ROOT / "tools" / "web"
