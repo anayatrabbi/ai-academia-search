@@ -3,12 +3,13 @@
 Dates are not copied anywhere: each call reads the saved options, the tracker
 and the guides again.
 """
-from common import CLOSING_SOON_DAYS, UserError, parse_day
+from common import UserError, parse_day
 from opportunities import load
 from plan_data import guide_steps, load_guide, read_store
 from tracker import OPEN, WAITING, read_rows
 
 QUIET_DAYS = 14
+DATES_AHEAD_DAYS = 30  # "dates you cannot miss" on the Today screen
 DEADLINE_LABELS = ("deadline", "final deadline", "application deadline")
 
 
@@ -113,14 +114,14 @@ def today_view(root, today):
     for row in rows.values():
         news = parse_day(row["last_news"])
         if row["status"] in WAITING and news and (today - news).days >= QUIET_DAYS:
-            quiet.append({"key": row["key"], "who": row["title"], "about": "no news about this application", "days": (today - news).days})
+            quiet.append({"key": row["key"], "who": row["title"], "kind": "application", "about": "no news about this application", "days": (today - news).days})
     for person in read_store(root, "referees").values():
         for key, entry in person["applications"].items():
             since = parse_day(entry.get("since"))
             open_application = key not in rows or rows[key]["status"] in OPEN
             if entry["status"] == "asked" and since and (today - since).days >= QUIET_DAYS and open_application:
-                quiet.append({"key": key, "who": person["name"], "about": "asked for a reference, no answer", "days": (today - since).days})
+                quiet.append({"key": key, "who": person["name"], "kind": "referee", "about": "asked for a reference, no answer", "days": (today - since).days})
     return {"next": next_step(root, today, rows, guides, line["events"]),
             "week": [e for e in ahead if e["days_left"] <= 7],
-            "soon": [e for e in ahead if e["kind"] != "step" and e["days_left"] <= CLOSING_SOON_DAYS],
+            "soon": [e for e in ahead if e["kind"] != "step" and e["days_left"] <= DATES_AHEAD_DAYS],
             "missed": missed, "quiet": quiet, "next_date": ahead[0] if ahead else None, "problems": line["problems"]}

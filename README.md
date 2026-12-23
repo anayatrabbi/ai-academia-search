@@ -52,6 +52,11 @@ You can also just write normally: "Which scholarships in Japan can I still apply
 | `/add-source` | Add an official site it does not know |
 | `/reset` | Delete your personal data |
 
+## See it on a screen
+
+Double-click `start.bat` (Windows) or `start.command` (Mac). Your browser opens with what to do today and your options.
+It runs only on your computer. Keep the small window open while you use it.
+
 ## Why you can check its answers
 
 - **Official pages only for facts.** Blogs are used to discover names, never for dates or amounts. Each fact links to its page and says "Checked" or "Not confirmed".

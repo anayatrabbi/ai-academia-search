@@ -151,20 +151,24 @@ def cmd_guide(args):
     return cmd_show(argparse.Namespace(root=args.root, key=path.parent.name))
 
 
-def cmd_tick(args):
-    with locked(store_path(args.root, "progress")):
-        progress = read_store(args.root, "progress")
-        guide = read_guide(args.root, args.key)
-        if guide and not any(s["id"] == args.step for s in progress.get(args.key, {}).get("steps", [])):
-            sync_guide(args.root, args.key, guide)  # a guide from before ticks were saved
-            progress = read_store(args.root, "progress")
-        steps = progress.get(args.key, {}).get("steps", [])
-        step = next((s for s in steps if s["id"] == args.step), None)
+def tick(root, key, ident, done, today):
+    with locked(store_path(root, "progress")):
+        progress = read_store(root, "progress")
+        guide = read_guide(root, key)
+        if guide and not any(s["id"] == ident for s in progress.get(key, {}).get("steps", [])):
+            sync_guide(root, key, guide)  # a guide from before ticks were saved
+            progress = read_store(root, "progress")
+        steps = progress.get(key, {}).get("steps", [])
+        step = next((s for s in steps if s["id"] == ident), None)
         if not step:
-            raise UserError(f"no step '{args.step}' for '{args.key}'. Steps: {', '.join(s['id'] for s in steps) or 'none'}")
-        step.update(done=not args.undo, done_on=None if args.undo else args.today.isoformat())
-        save_store(args.root, "progress", progress)
-    show(step)
+            raise UserError(f"no step '{ident}' for '{key}'. Steps: {', '.join(s['id'] for s in steps) or 'none'}")
+        step.update(done=done, done_on=today.isoformat() if done else None)
+        save_store(root, "progress", progress)
+    return step
+
+
+def cmd_tick(args):
+    show(tick(args.root, args.key, args.step, not args.undo, args.today))
     return 0
 
 
