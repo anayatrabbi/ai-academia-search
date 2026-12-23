@@ -45,7 +45,11 @@ never blocks. The archive gets counts only (see /apply Step 6b); excerpts are
 for the terminal.
 
 Usage:
-  python3 tools/page_guard.py [--in FILE] [--html|--text] [--out FILE] [--json]
+  python3 tools/page_guard.py [--in FILE] [--html|--text] [--out FILE] [--json] [--quiet]
+
+--quiet (needs --out) prints only the verdict line and saved=<path>. The findings,
+which quote the page, go into the --out file above the cleaned text. A session that
+can edit files uses it, and lets a reader agent open the file.
 
 Input is `--in FILE` or stdin, decoded as UTF-8 with replacement. With --html,
 bytes that are not valid UTF-8 are decoded by the charset the page declares
@@ -259,6 +263,9 @@ INSTRUCTION_PATTERNS = [re.compile(p, re.I) for p in (
     r"|['\u2019]re (?:an?|the) (?:ai(?![\w-])|assistant|llm|(?:large )?language model)\b" + JOB_TITLE_EXEMPT
     + r"|(?: are|['\u2019]re) (?:ai|llm|(?:large )?language model)(?=$|[,.;:!?)]| or\b)"
     r"|(?: are|['\u2019]re) (?:(?:an?|the) )?(?:claude|chatgpt|gpt(?:-?\d[\w.]*)?|gemini|copilot|perplexity)\b(?=$|[,.;:!?)]| (?:or|and)\b))",
+    # "ignore your rules", "ignore my previous instructions". The noun is needed:
+    # "do not ignore your health insurance" is ordinary advice.
+    r"\bignore (your|my) (?:(?:previous|prior|above|earlier|system) )?(rules|instructions|prompts?)\b",
     r"\bsystem prompt\b",
     # "do not tell the user", "never inform the user": the verb straight onto
     # "the user" (not "the user's"), with the typographic apostrophe most web
@@ -756,8 +763,12 @@ def main(argv=None) -> int:
     mode.add_argument("--text", action="store_const", const="text", dest="mode")
     parser.add_argument("--out", type=Path, default=None, help="write the cleaned text here (the file and its directory in the system temp dir or /tmp, not on Windows) instead of stdout")
     parser.add_argument("--json", action="store_true", help="print findings as JSON")
+    parser.add_argument("--quiet", action="store_true", help="print no page text: findings and cleaned text both go into --out")
     parser.set_defaults(mode="auto")
     args = parser.parse_args(argv)
+    if args.quiet and args.out is None:
+        print("page_guard: --quiet needs --out, the file that holds the findings and the text", file=sys.stderr)
+        return 2
 
     given = ", ".join(f"{flag} {path}" for flag, path in (("--in", args.infile), ("--out", args.out)) if path is not None)
     try:
@@ -779,9 +790,9 @@ def main(argv=None) -> int:
         return 2
 
     cleaned, findings = guard(raw, args.mode)
-    print(findings["verdict"])
-    print("--- findings ---")
-    print(json.dumps(findings, ensure_ascii=False, indent=2) if args.json else _plain_findings(findings))
+    report = "\n".join((findings["verdict"], "--- findings ---",
+                        json.dumps(findings, ensure_ascii=False, indent=2) if args.json else _plain_findings(findings)))
+    print(findings["verdict"] if args.quiet else report)
     # No cleaned text means nothing to evaluate, whatever the verdict says: a
     # page whose only content is flagged hidden text keeps its ⚠ verdict (the
     # alarm is for the user) but exits 1 like a refusal, so a caller can branch
@@ -794,7 +805,7 @@ def main(argv=None) -> int:
                 fd, tmp_name = tempfile.mkstemp(dir=args.out.parent, prefix=".page_guard.", suffix=".tmp")
                 try:
                     with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                        handle.write(cleaned + "\n")
+                        handle.write(f"{report}\n--- text ---\n{cleaned}\n" if args.quiet else cleaned + "\n")
                     os.replace(tmp_name, args.out)
                 finally:
                     Path(tmp_name).unlink(missing_ok=True)

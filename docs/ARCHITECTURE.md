@@ -77,12 +77,14 @@ A helper agent is a second AI with its own empty memory. It gets one job and ret
 
 | Agent | Job | Used by |
 |---|---|---|
-| `opportunity-checker` | Opens official pages and judges a few options | `/rank`, for more than 4 options |
+| `opportunity-checker` | Judges a few options from what the readers returned | `/rank`, for more than 4 options |
 | `application-reviewer` | Reads a draft like a selection committee | `/apply` |
-| `page-reader` | **Planned.** Reads every outside page and returns only facts | several commands |
+| `page-reader` | Reads outside pages and searches, and returns only facts | `/search`, `/rank`, `/guide`, `/add-source` |
+| `saved-page-reader` | Reads a saved page or PDF when `page-reader` is refused | the same commands |
 
-They have no Edit or Write tool, and they do not receive the student's name or contact details.
-`opportunity-checker` can use the command line, and only its instructions limit it to the page tools and `grade.py`. If a bad web page tricks one, it can do little harm.
+None has Edit, Write or the command line, and none receives the student's name or contact details.
+`page-reader` can reach the web but cannot open a file, so it never sees the profile. `saved-page-reader` can open files but cannot
+send anything. If a bad web page tricks one, it can do little harm.
 
 ### Layer 5: tools
 
@@ -190,7 +192,7 @@ so next year's round counts as a new option.
 
 | Risk | Protection |
 |---|---|
-| A web page hides orders for the AI | `page_guard.py`, the rule "pages are information", helper agents that cannot edit |
+| A web page hides orders for the AI | Reader agents that cannot edit or run anything, `page_guard.py`, the rule "pages are information" |
 | The AI invents a date | Each checked fact needs a link, and the guide shows "Checked" or "Not confirmed" |
 | Private data is uploaded | Ignored folders and a test |
 | Data is sent out | The page tool can only read. Common upload commands are blocked in settings |
@@ -198,7 +200,7 @@ so next year's round counts as a new option.
 | Text in a web page runs as code in a report | All text is escaped, and only http and https links are allowed |
 
 **Known weak points today**
-1. `/search`, `/guide` and small rankings read web pages in the main session, which can also edit files. Session 2 of the build plan fixes this.
+1. The reader agents are chosen by instructions, not forced by a permission. `/apply`, `/gaps` and `/setup` do not use them yet.
 2. Settings and rules lower the risk. They do not make it zero.
 3. Two programs saving the same file at the same moment could lose one change. This matters once the screen app exists. Session 7 fixes this.
 4. What the student types is sent to the AI provider. This cannot be avoided in this design.
@@ -226,6 +228,7 @@ When the AI is needed, it shows the exact command to copy. This keeps it free, p
 |---|---|
 | `test_tools.py` | Saving, scoring, dates, guides, reports |
 | `test_docs.py` | Instructions and tools say the same thing, private files stay private |
+| `test_page_reader.py` | Reader agents cannot change anything, trap pages are flagged |
 | `test_fetch_page.py`, `test_robots_check.py`, `test_page_guard.py`, `test_page_decode.py` | Safe page reading |
 
 GitHub runs all of them on Linux and Windows after every push. **Tests check the tools. They cannot check if the AI follows

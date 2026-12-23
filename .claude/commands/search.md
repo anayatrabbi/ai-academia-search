@@ -9,6 +9,9 @@ Words typed here override the profile for this search only.
 Read `profile/profile.md` (missing: run /setup first), then `web-research.md`, `sources.md`, and `home/<country>.md` in
 `.claude/skills/academic-assistant/`.
 
+Never open an outside page or run a web search in this session. `page-reader` agents do both, as `web-research.md` says.
+Give them addresses, searches, questions, citizenship, degree and subject. Never the profile.
+
 ## 1. Close what has expired
 `python tools/opportunities.py sweep`. (Linux and macOS: `python3`.) Mention anything closing soon at the end.
 
@@ -18,15 +21,15 @@ Read `profile/profile.md` (missing: run /setup first), then `web-research.md`, `
 3. **Programmes** that fit, including tuition-free ones and Erasmus Mundus.
 4. **Other paid routes**: assistantships, paid PhD posts, home-country and development-bank money, exchanges.
 
-Use the official sources for each target country first, then `WebSearch` with the year and the student's country, for example
-"Hungary government scholarship 2027/28 master Bangladesh". Run independent searches together. For "any country", start with the
+Ask `page-reader` to open the official sources for each target country first, then to search with the year and the student's country, for example
+"Hungary government scholarship 2027/28 master Bangladesh". Start independent readers together. For "any country", start with the
 awards open to the student's citizenship and pick about six countries where their profile and budget fit; say which and why.
 Do not stop at the famous names: aim for 8 to 15 real options including some less known ones.
 
-## 3. Open the official page of each promising result
-Take from it: exact name, who gives it, level, who can apply, what it pays, opening date, deadline, start term.
+## 3. Read the official page of each promising result
+Ask `page-reader` for: exact name, who gives it, level, who can apply, what it pays, opening date, deadline, start term.
 Look for the **hidden extra step** (`evaluation.md`). If only an aggregator could be read, save it with `source_type: "aggregator"`;
-/rank must confirm it later.
+/rank must confirm it later. Save only what a reader returned, and report its `warnings`.
 
 ## 4. Save
 Write a JSON array to a temporary file outside the project, then `python tools/opportunities.py add --results <file>`:

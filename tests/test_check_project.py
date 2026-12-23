@@ -239,9 +239,15 @@ class CheckProject(unittest.TestCase):
             self.write(AGENT, f"---\nname: x\ndescription: Reads pages.\n{line}---\n")
             self.assertFails(AGENT, "every tool")
 
-    def test_only_the_known_web_agent_may_use_bash(self):
+    def test_a_web_agent_may_not_use_bash(self):
         self.write(AGENT, "---\nname: x\ndescription: Reads pages.\ntools: Read, WebFetch, Bash\n---\n")
         self.assertFails(AGENT, "Bash")
+
+    def test_no_web_agent_may_use_bash(self):
+        for name in (".claude/agents/opportunity-checker.md", ".claude/agents/page-reader.md"):
+            with self.subTest(name):
+                self.write(name, "---\nname: x\ndescription: Reads pages.\ntools: Read, WebFetch, Bash\n---\n")
+                self.assertFails(name, "Bash")
 
     def test_an_agent_that_stays_offline_may_edit(self):
         self.write(".claude/agents/writer.md", "---\nname: writer\ndescription: Writes files.\ntools: Read, Edit, Write\n---\n")

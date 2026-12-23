@@ -55,7 +55,6 @@ CLAUDE_CODE_MAKES = (".claude/worktrees/", ".claude/scheduled_tasks.lock")  # fi
 FIELDS = {"commands": {"description", "argument-hint"}, "agents": {"name", "description", "tools", "model"}, "skills": {"name", "description"}}
 OFFLINE_TOOLS = {"Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit"}  # with any other tool, an agent may reach web pages
 WEB_AGENT_MAY_USE = {"Read", "Glob", "Grep", "WebFetch", "WebSearch"}
-WEB_AGENT_WITH_BASH = ".claude/agents/opportunity-checker.md"  # needs fetch_page.py; no other web agent gets Bash
 
 
 def git(root, *args, text=None, ok=(0,)):
@@ -180,8 +179,7 @@ def check_agent_tools(name, value):
         return [f"{name}: names no tools or \"*\", so the agent gets every tool, with Edit and Write"]
     if tools <= OFFLINE_TOOLS:
         return []
-    allowed = WEB_AGENT_MAY_USE | ({"Bash"} if name == WEB_AGENT_WITH_BASH else set())
-    return [f"{name}: can read web pages, so it may not have the tool {tool}. A bad page could misuse it" for tool in tools - allowed]
+    return [f"{name}: can read web pages, so it may not have the tool {tool}. A bad page could misuse it" for tool in tools - WEB_AGENT_MAY_USE]
 
 
 def check_instructions(root, entries):
