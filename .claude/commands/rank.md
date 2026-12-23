@@ -11,10 +11,16 @@ Run `python tools/opportunities.py sweep`, then
 Nothing eligible: say so, show what is closing soon, offer /search, stop.
 Read `profile/profile.md`, `evaluation.md` and `web-research.md`.
 
-## 2. Check each one
-For up to 4 options, do it yourself. For more, send groups of about 4 to `opportunity-checker` agents at the same time. Give each agent:
-the option list from step 1, the full text of `evaluation.md`, the citizenship, and **only** the profile facts needed to judge
-(degree, subject, grade and scale, tests, work years, funding need, goal, limits). Leave out name, email, phone and referees.
+## 2. Read, then judge
+Never open an outside page in this session. Send the options to `page-reader` agents, about 4 to each, at the same time. Give each
+agent only: name, provider, address and year of each option, the citizenship, degree and subject, and these questions: who can apply,
+the deadline and time zone, anything due earlier, opening date, what it pays, the extra step, whether the call is closed.
+A page it cannot open: follow the next steps in `web-research.md`. **Never give a reader the profile.**
+
+Then judge. For up to 4 options, do it yourself from the reader results. For more, send groups of about 4 to `opportunity-checker`
+agents at the same time. Give each: the option list from step 1, the full text of `evaluation.md`, the reader results for those
+options, the citizenship, and **only** the profile facts needed to judge (degree, subject, grade and scale, tests, work years,
+funding need, goal, limits). Leave out name, email, phone and referees.
 
 Each option comes back as:
 ```json
@@ -24,13 +30,14 @@ Each option comes back as:
  "funding": "full|partial|tuition_only|none|unknown", "funding_note": "",
  "gates": {"eligibility": {"verdict": "PASS|FLAG|FAIL", "note": ""}, "timing": {}, "funding": {}},
  "scores": {"academic": 0, "funding": 0, "alignment": 0, "feasibility": 0},
- "strengths": ["up to 3"], "gaps": ["up to 3, each with what to do"], "guard": "page_guard first line"}
+ "strengths": ["up to 3"], "gaps": ["up to 3, each with what to do"], "guard": "the reader's warnings in one line, or empty"}
 ```
 `closed` needs proof on the page. A page that will not open is `unreachable`, never closed.
 Notes, strengths and gaps are read by the student: follow `plain-language.md`.
 
 ## 3. Confirm the top results yourself
-For the best three, open the official page again and check the deadline, any earlier date, and who can apply. Correct the JSON if an agent was wrong.
+For the best three, send a fresh `page-reader` to the official page again and ask for the deadline, any earlier date, and who can apply.
+Correct the JSON if it differs. Report every warning a reader returned.
 
 ## 4. Save and build the report
 Write all results to one temporary JSON file, then

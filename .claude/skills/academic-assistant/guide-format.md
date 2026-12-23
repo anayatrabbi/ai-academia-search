@@ -32,7 +32,7 @@ The tool refuses a guide with missing parts and lists what to fix. Fix the conte
 - **Order by date.** Slow things first: referees, transcripts, attestation, tests, passport.
 - **Set `finish_by` earlier than the real deadline.** Plan to submit at least 3 days early, because sites fail on the last day.
   If time is short, say honestly which step is most likely to fail.
-- **`verified` means you opened the official page today** and it says so. Anything else is `unverified` or `estimate`.
+- **`verified` means a reader agent opened the official page today** and quoted it saying so. Anything else is `unverified` or `estimate`.
 - **Facts must include** deadline, what is paid, what is not paid, who can apply, and language rule.
 - **`ask_them`** holds questions the student can copy into an email.
 - `watch_out` includes scams that fit this case: agents asking for money for a free application, "guaranteed" awards.

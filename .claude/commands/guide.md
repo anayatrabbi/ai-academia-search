@@ -6,13 +6,15 @@ description: Get a step-by-step application guide for one option, in plain langu
 Input `$ARGUMENTS`: a number from the last ranking, a name, or a web address.
 
 ## 1. Find it
-`python tools/opportunities.py show "<number or name>"`. For a web address, read the page, save it with `add` as in /search, then continue.
+`python tools/opportunities.py show "<number or name>"`. For a web address, have `page-reader` read it, save it with `add` as in /search, then continue.
 Read `profile/profile.md`, and from `.claude/skills/academic-assistant/`: `web-research.md`, `evaluation.md`, `plain-language.md`,
 `guide-format.md`, `home/<country>.md`.
 
-## 2. Read the official rules fully, today
-Open the main page, the full call or handbook (often a PDF), the FAQ, the fees page and the application portal's public pages.
-Do not work from the ranking notes. Find:
+## 2. Have the official rules read fully, today
+Never open an outside page in this session. Ask `page-reader` agents to read the main page, the full call or handbook (often a PDF),
+the FAQ, the fees page and the application portal's public pages; follow `web-research.md` when a page or PDF will not open.
+Give them addresses, the questions below, citizenship, degree and subject. Never the profile. Report every warning they return.
+Do not work from the ranking notes. Ask for:
 - exact deadline with time zone; whether documents may come later
 - every document with its rules (length, font, file size, language, who signs)
 - every eligibility rule, and what disqualifies people
@@ -31,7 +33,7 @@ Create `documents/applications/<key>/guide.json` by `guide-format.md`, then run
 
 ## 5. Check it as the student
 Read your guide again and ask: could they do step 1 tonight? Does any step need something from a later step? Is every date before
-the real one? Is every "verified" fact on the page you linked? Correct and rebuild.
+the real one? Is every "verified" fact in a reader's quote from the page you linked? Correct and rebuild.
 
 ## 6. Track and show
 `python tools/tracker.py set --key <key> --title "..." --provider "..." --country "..." --status preparing --deadline <date> --url <url> --folder documents/applications/<key>`
