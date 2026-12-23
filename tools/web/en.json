@@ -21,6 +21,8 @@
   "today.nothing": "You are up to date. No date is coming.",
   "today.missed": "A date was missed",
   "today.missed_item": "{date}: {what} ({title}) was not marked as done.",
+  "today.coming": "Next date: {date}, {what}.",
+  "today.missed_sent": "Did you send it? Then record that.",
   "today.missed_still": "You can still do this. Do it now, then tick it.",
   "today.missed_final": "The final date for this one has passed. Check the official page: there may be a next round.",
   "today.rejected": "{title} said no. This happens to strong students too.",
@@ -56,6 +58,7 @@
   "options.no_date": "No date known",
   "options.early": "Early date",
   "options.start": "Start",
+  "options.compare": "Compare it first",
   "options.open": "Open guide",
   "options.failed": "Could not check",
   "options.failed_text": "The official page could not be opened. Please check this yourself:",
@@ -98,6 +101,7 @@
   "damaged.title": "A saved file is damaged",
   "damaged.safe": "Nothing was deleted or changed. Your other files are safe. Do not delete the damaged file.",
   "damaged.back": "The file is {file}, in the data folder. Make a copy of it. Then ask Claude to repair it from the copy.",
+  "damaged.back_unknown": "It is one of the files in the data folder. Make a copy of that folder. Then ask Claude to find and repair the damaged file.",
   "damaged.copy": "Copy the request for Claude",
   "problems": "Some guides could not be read, so their dates are missing. Ask Claude to build them again."
 }

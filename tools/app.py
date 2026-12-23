@@ -82,19 +82,22 @@ def options(root, today, guides):
         due = next_due(item, today) or parse_day(item.get("deadline")) or parse_day(row.get("deadline"))
         url = item.get("url") or row.get("url")
         number = doc["last_ranking"].index(key) + 1 if key in doc["last_ranking"] else None
-        # Only our own letters and numbers are copied: a title or key from a web page could hold orders.
-        name = str(number) if number else re.sub(r"[^\w-]+", "-", key).strip("-")
+        early = bool(due) and due.isoformat() == item.get("act_by") and item.get("act_by") != item.get("deadline")
+        guide = guides.get(key, {})
+        note = item.get("act_by_note") if due and due.isoformat() == item.get("act_by") else item.get("deadline_note")
+        if not early and due and parse_day(guide.get("deadline")) == due:
+            note = note or guide.get("deadline_note")  # often the only place with the time of day
         out.append({"key": key, "title": item.get("title") or row.get("title") or key,
                     "place": ", ".join(v for v in (item.get("provider") or row.get("provider"), item.get("country") or row.get("country")) if v),
                     "score": item.get("score") if item.get("status") == "ranked" else None, "verdict": item.get("verdict"),
                     "funding": item.get("funding") or "unknown", "funding_note": item.get("funding_note"),
                     "date": due.isoformat() if due else None, "days_left": (due - today).days if due else None,
-                    "early": bool(due) and due.isoformat() == item.get("act_by") and item.get("act_by") != item.get("deadline"),
-                    "date_note": item.get("act_by_note") if due and due.isoformat() == item.get("act_by") else item.get("deadline_note"),
+                    "early": early, "date_note": note,
                     "checked": item.get("checked") if item.get("source_type") == "official" else None,
                     "url": url if is_web_url(url) else None, "status": status, "why_not": failed[0] if failed else None,
                     "has_guide": key in guides and (root / "documents" / "applications" / key / "guide.html").is_file(),
-                    "command": f"/guide {name}"})
+                    # Only our own words and numbers are copied: even a key is made from a web page's words.
+                    "command": f"/guide {number}" if number else "/rank"})
     order = {"cannot_apply": 2, "closed": 3}
     out.sort(key=lambda o: (order.get(o["status"], 1 if o["score"] is None else 0), -(o["score"] or 0), o["date"] or "9999", o["title"]))
     return out, rows
@@ -123,10 +126,11 @@ def build_state(root, today):
         found, rows = options(root, today, guides)
         view = today_view(root, today)
         view["steps"] = steps_to_show(root, guides, rows)
+        json.dumps([found, view], allow_nan=False)  # a browser cannot read NaN
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing
         print(f"damaged data: {exc!r}", file=sys.stderr)
         where = re.search(r"(opportunities\.json|tracker\.csv|progress\.json|papers\.json|referees\.json)", str(exc))
-        return {**base, "damaged": where[1] if where else "data"}
+        return {**base, "damaged": where[1] if where else ""}  # empty: we do not know which file
     rejected = [r for r in rows.values() if r["status"] == "rejected" and parse_day(r["last_news"])
                 and (today - parse_day(r["last_news"])).days <= 14]
     open_option = next((o["key"] for o in found if o["status"] == "not_started" and (o["days_left"] is None or o["days_left"] >= 0)), None)
@@ -183,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = self.headers.get("Content-Length") or "0"
-        length = int(length) if length.isdigit() else -1
+        length = int(length) if re.fullmatch(r"[0-9]{1,9}", length) else -1
         # Read before answering, or Windows may drop the answer. Never more than a little.
         raw = self.rfile.read(min(length, 1_000_000)) if length > 0 else b""
         origin = self.headers.get("Origin")

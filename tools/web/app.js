@@ -104,14 +104,36 @@ function nextCard() {
       el("div", {}, el("p", { class: "soft small" }, t("today.next")), el("h2", {}, next.what),
         el("p", {}, `${next.title}. ${next.date ? t("today.finish_by", { date: dated(next.date) }) : next.when || ""}`),
         step ? el("button", { type: "button", class: "btn quiet", "data-focus": "did", onclick: () => setTick(step, true) }, t("today.done_next")) : null),
-      option && option.has_guide ? showGuide(next.key) : copy(option ? option.command : "/guide", t("options.start"))));
+      option && option.has_guide ? showGuide(next.key) : copy(option ? option.command : "/guide", t(option && option.command === "/rank" ? "options.compare" : "options.start"))));
   }
   const coming = now.next_date;
   const pick = state.options.some((o) => o.status === "not_started") && !state.options.some((o) => o.status === "preparing");
   return el("div", { class: "card next" },
-    el("p", {}, coming ? t("today.up_to_date", { date: dated(coming.date), what: `${eventText(coming)} (${coming.title})` }) : t("today.nothing")),
+    el("p", {}, coming ? t(state.today.missed.length ? "today.coming" : "today.up_to_date", { date: dated(coming.date), what: `${eventText(coming)} (${coming.title})` }) : t("today.nothing")),
     pick ? el("p", {}, t("today.start_option")) : null,
     el("a", { class: "btn", href: "#options" }, t("today.see_options")));
+}
+
+function soonRow(e) {
+  const option = state.options.find((o) => o.key === e.key);
+  const note = e.kind === "deadline" && option && !option.early && option.date === e.date ? option.date_note : null;
+  return el("p", {}, el("b", {}, nice(e.date)), `, ${daysLeft(e.days_left)}. ${e.title}: ${eventText(e)}. `,
+    e.kind === "act_by" ? term("early date", t("options.early")) : note,
+    e.confirmed ? null : el("span", { class: "warn" }, ` ${t("options.unconfirmed")}.`));
+}
+
+// One warning for an option whose final date passed, not one for every step it had.
+function missedRows() {
+  const missed = state.today.missed;
+  const lost = new Set(missed.filter((m) => m.kind === "deadline").map((m) => m.key));
+  const rows = missed.filter((m) => !lost.has(m.key) || m.kind === "deadline").map((m) => el("div", {},
+    el("p", { class: "warn" }, t("today.missed_item", { date: nice(m.date), what: eventText(m), title: m.title })),
+    el("p", {}, t(lost.has(m.key) ? "today.missed_final" : "today.missed_still")),
+    lost.has(m.key) ? el("p", {}, t("today.missed_sent") + " ", copy("/outcome", t("today.quiet_copy"), true)) : null,
+    m.step && !lost.has(m.key) ? tickRow(state.today.steps.find((s) => s.key === m.key && s.step === m.step)) : null));
+  const option = lost.size && state.options.find((o) => o.key === state.next_option);
+  if (option) rows.push(el("p", {}, t("today.next_option", { title: option.title })));
+  return rows;
 }
 
 function todayScreen() {
@@ -128,22 +150,12 @@ function todayScreen() {
     out.push(card(el("p", {}, t("today.rejected", { title: state.rejected })),
       option ? el("p", {}, t("today.next_option", { title: option.title })) : null));
   }
-  if (now.missed.length) {
-    out.push(el("h2", {}, t("today.missed")), card(...now.missed.map((m) => {
-      const final = state.today.missed.some((x) => x.key === m.key && x.kind === "deadline");
-      return el("div", {}, el("p", { class: "warn" }, t("today.missed_item", { date: nice(m.date), what: eventText(m), title: m.title })),
-        el("p", {}, t(final ? "today.missed_final" : "today.missed_still")),
-        m.step ? tickRow(now.steps.find((s) => s.key === m.key && s.step === m.step)) : null);
-    })));
-  }
+  if (now.missed.length) out.push(el("h2", {}, t("today.missed")), card(...missedRows()));
   out.push(nextCard());
   const late = new Set(now.missed.map((m) => `${m.key} ${m.step}`));
   const week = now.steps.filter((s) => s.date && !late.has(`${s.key} ${s.step}`) && daysUntil(s.date) >= 0 && daysUntil(s.date) <= 7);
   if (week.length) out.push(el("h2", {}, t("today.week")), card(...week.map(tickRow)));
-  if (now.soon.length) out.push(el("h2", {}, t("today.soon")), card(...now.soon.map((e) => el("p", {},
-    el("b", {}, nice(e.date)), `, ${daysLeft(e.days_left)}. ${e.title}: `,
-    e.kind === "act_by" ? term("early date", e.what) : eventText(e),
-    e.confirmed ? null : el("span", { class: "warn" }, ` ${t("options.unconfirmed")}.`)))));
+  if (now.soon.length) out.push(el("h2", {}, t("today.soon")), card(...now.soon.map(soonRow)));
   if (now.quiet.length) out.push(el("h2", {}, t("today.quiet")), card(...now.quiet.map((q) => el("p", {},
     t("today.quiet_" + q.kind, { who: q.who, days: q.days }) + " ", copy("/outcome", t("today.quiet_copy"), true)))));
   const done = now.steps.filter((s) => s.done && !week.includes(s));
@@ -164,10 +176,11 @@ function optionRow(o) {
     cell(t("col.match"), match),
     cell(t("col.pays"), t("funding." + o.funding), o.funding_note ? el("span", { class: "soft small" }, `. ${o.funding_note}`) : null),
     cell(t("col.date"), o.date ? el("b", {}, dated(o.date)) : o.date_note || t("options.no_date"),
-      o.early ? el("span", {}, " ", term("early date", t("options.early")), `: ${o.date_note || ""}`) : null,
+      o.early ? el("span", {}, " ", term("early date", t("options.early")), `: ${o.date_note || ""}`)
+        : o.date && o.date_note ? el("span", { class: "small" }, ` ${o.date_note}`) : null,
       el("br"), el("span", { class: "soft small" }, checked + ". "), link(o.url)),
     cell(t("col.status"), t("status." + o.status), o.why_not ? el("span", { class: "soft small" }, `: ${o.why_not}`) : null, el("br"),
-      o.has_guide ? showGuide(o.key, true) : o.status === "not_started" ? copy(o.command, t("options.start"), true) : null));
+      o.has_guide ? showGuide(o.key, true) : o.status === "not_started" ? copy(o.command, t(o.command === "/rank" ? "options.compare" : "options.start"), true) : null));
 }
 
 function fillOptions(holder) {
@@ -200,8 +213,9 @@ function optionsScreen() {
 }
 
 function damagedScreen() {
-  const request = `The file data/${state.damaged} is damaged. Copy it first, then repair it with me. Do not delete anything.`;
-  return [el("h1", {}, t("damaged.title")), card(el("p", {}, t("damaged.safe")), el("p", {}, t("damaged.back", { file: state.damaged })),
+  const file = state.damaged ? `The file data/${state.damaged}` : "A file in my data folder";
+  const request = `${file} is damaged. Copy it first, then repair it with me. Do not delete anything.`;
+  return [el("h1", {}, t("damaged.title")), card(el("p", {}, t("damaged.safe")), el("p", {}, t(state.damaged ? "damaged.back" : "damaged.back_unknown", { file: state.damaged })),
     copy(request, t("damaged.copy")))];
 }
 

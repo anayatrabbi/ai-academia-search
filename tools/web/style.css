@@ -31,6 +31,7 @@ summary{cursor:pointer;font-weight:600;min-height:32px}
 .filters input,.filters select{font:inherit;padding:.4rem;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 table{width:100%;border-collapse:collapse}
 th,td{text-align:left;vertical-align:top;padding:.6rem;border-bottom:1px solid var(--line)}
+td{overflow-wrap:break-word}
 th{font-size:.88rem;color:var(--soft)}
 .word{border:0;border-bottom:1px dashed var(--accent);background:none;color:inherit;font:inherit;padding:0;cursor:pointer}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);max-width:min(26rem,92vw);padding:1.3rem}
