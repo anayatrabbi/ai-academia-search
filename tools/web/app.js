@@ -16,7 +16,16 @@ async function start() {
   sessionStorage.setItem("key", token);
 }
 
-const t = (name, values = {}) => (words[name] || name).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
+const t = (name, values = {}) => (words[name] || name).replace(/\{(\w+)\}/g, (_, k) =>
+  (typeof values[k] === "number" ? values[k].toLocaleString(words._locale) : values[k] ?? ""));
+
+let spoken = "en";
+async function useLanguage(language) {
+  if (language === spoken && words._locale) return;
+  words = await (await fetch(`/${language === "bn" ? "bn" : "en"}.json`)).json();
+  spoken = language;
+  document.documentElement.lang = language === "bn" ? "bn" : "en";
+}
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -579,10 +588,11 @@ function helpScreen() {
   const fill = () => {
     const wanted = draft.find.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const hit = (...texts) => wanted.every((w) => texts.join(" ").toLowerCase().includes(w));
-    const commands = state.commands.filter((c) => hit("/" + c.name, c.about, words["find." + c.name] || ""));
+    const aboutIt = (c) => words["about." + c.name] || c.about; // command files are English
+    const commands = state.commands.filter((c) => hit("/" + c.name, c.about, aboutIt(c), words["find." + c.name] || ""));
     const found = state.words.filter((w) => hit(w.term, w.meaning));
     holder.replaceChildren(
-      ...commands.map((c) => card(el("div", { class: "row" }, el("div", {}, el("p", {}, el("b", {}, c.about || "/" + c.name))),
+      ...commands.map((c) => card(el("div", { class: "row" }, el("div", {}, el("p", {}, el("b", {}, aboutIt(c) || "/" + c.name))),
         copy("/" + c.name, t("help.copy", { command: "/" + c.name }), true)))),
       ...(found.length ? [el("h2", {}, t("guide.words")), card(...found.map((w) => el("p", {}, el("b", {}, w.term + ". "), w.meaning)))] : []),
       ...(commands.length || found.length ? [] : [el("p", {}, t("help.none"))]));
@@ -700,6 +710,7 @@ function offline() {
 async function load() {
   try {
     state = await api("/api/state");
+    await useLanguage(state.language);
     render();
   } catch {
     offline();
@@ -726,7 +737,7 @@ addEventListener("hashchange", () => {
 });
 
 (async () => {
-  words = await (await fetch("/en.json")).json();
+  await useLanguage("en"); // until the saved data says otherwise
   if (code) await start().catch(() => {});
   await load();
   timer = setTimeout(watch, 3000);

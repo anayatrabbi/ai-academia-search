@@ -30,7 +30,7 @@ from tracker import OPEN, read_rows
 
 WEB = Path(__file__).resolve().parent / "web"
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css"),
-         "/en.json": ("en.json", "application/json")}
+         "/en.json": ("en.json", "application/json"), "/bn.json": ("bn.json", "application/json")}
 HEADERS = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; "
                                       "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
@@ -51,6 +51,16 @@ def version(root, today):
             continue
         seen.append(f"{path}:{info.st_mtime_ns}:{info.st_size}")
     return hashlib.sha256("\n".join(seen).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def language(root):
+    """The screens' language, from the report language in the profile. English when in doubt."""
+    try:
+        text = (root / "profile" / "profile.md").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return "en"
+    match = re.search(r"^[-*] \*\*Report language(?::\*\*|\*\*:)[ \t]*(\S+)", text, re.M)
+    return "bn" if match and match[1].casefold().strip(".,;") in ("bn", "bangla", "bengali", "বাংলা") else "en"
 
 
 def goal(root):
@@ -226,7 +236,7 @@ def referee_change(root, today, data):
 
 
 def build_state(root, today):
-    base = {"date": today.isoformat(), "version": version(root, today), "goal": goal(root),
+    base = {"date": today.isoformat(), "version": version(root, today), "goal": goal(root), "language": language(root),
             "words": read_json(Path(__file__).resolve().parent / "words.json")["words"], "commands": more_screens.commands()}
     try:
         guides, _ = read_guides(root)
