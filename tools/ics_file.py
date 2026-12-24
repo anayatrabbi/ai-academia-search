@@ -25,6 +25,7 @@ def render(events, today):
     for event in events:
         day = date.fromisoformat(event["date"])
         about = [event["title"]] + ([] if event["confirmed"] else ["This date is not confirmed. Check the official page."])
+        about += [event["note"]] if event.get("note") else []  # often the time of day
         lines += ["BEGIN:VEVENT", f"UID:{event['key']}-{event['kind']}{'-' + event['step'] if event['step'] else ''}@ai-academic-search",
                   f"DTSTAMP:{today:%Y%m%d}T000000Z", f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
                   f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}",

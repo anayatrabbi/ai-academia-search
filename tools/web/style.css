@@ -39,6 +39,20 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--card);co
 dialog::backdrop{background:#0008}
 #said{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:.6rem 1rem;border-radius:8px;width:max-content;max-width:92vw}
 #said:empty{display:none}
+h2.tight{margin:0 0 .4rem}
+.step{border-bottom:1px solid var(--line);padding-bottom:.4rem}.step:last-child{border:0}.step label.tick{border:0}
+.step details{margin-left:2.05rem}
+details+details{border-top:1px solid var(--line);margin-top:.4rem;padding-top:.4rem}
+.buttons{display:flex;gap:.5rem;flex-wrap:wrap}
+.lane{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:.8rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--line)}
+.lane.head{padding-top:0}
+.track,.scale{width:100%;overflow:visible}.track{height:2.6rem}.scale{height:1.2rem}
+.scale text{fill:var(--soft);font-size:.8rem}
+.axis{stroke:var(--line)}.bar{fill:var(--accent);opacity:.3}
+.todo,.dot{fill:var(--accent)}.final,.hollow{fill:var(--card);stroke:var(--accent);stroke-width:3}.hollow{stroke:var(--good);stroke-width:2}
+.early{fill:var(--warn)}.mark{fill:none;stroke:var(--good);stroke-width:2}.cross{stroke:var(--bad);stroke-width:3}
+.many{fill:var(--ink);font-size:.75rem;font-weight:700}
+.key{display:flex;gap:.4rem 1.2rem;flex-wrap:wrap;font-size:.9rem;margin:.6rem 0}.key span{display:flex;align-items:center;gap:.35rem}
 @media(max-width:760px){
 .app{display:block}
 nav{display:flex;flex-wrap:wrap;gap:.25rem;border:0;border-bottom:1px solid var(--line);padding:.6rem}
@@ -51,4 +65,6 @@ thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%
 tr{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:.7rem 0;padding:.4rem .5rem}
 td{border:0;padding:.25rem .5rem}
 td[data-label]:before{content:attr(data-label) ": ";color:var(--soft);font-size:.88rem}
+.lane{grid-template-columns:minmax(0,1fr);gap:.2rem}.scale{display:none}
+.step details{margin-left:0}
 }

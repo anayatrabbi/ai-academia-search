@@ -100,7 +100,8 @@ send anything. If a bad web page tricks one, it can do little harm.
 | `page_guard.py` | Removes hidden text and warns about text that gives orders to an AI |
 | `page_decode.py` | Reads pages saved in old text formats |
 | `grade.py` | Estimates a German grade |
-| `app.py`, `web/` | The Today and Options screens. Started with `start.bat` or `start.command` |
+| `app.py`, `web/` | The Today, Options, Guide and Timeline screens. Started with `start.bat` or `start.command` |
+| `guide_view.py` | What the Guide screen may show from a `guide.json` |
 | `common.py` | Shared helpers: dates, web addresses, safe saving and the lock |
 
 ### Layer 6: private data
@@ -224,7 +225,7 @@ so next year's round counts as a new option.
               profile/  data/  documents/
 ```
 
-The app shows data and saves finished steps. Status changes and referees are **planned**. It has no AI inside.
+The app shows data, saves finished steps and status changes, and makes the calendar file. Referees are **planned**. It has no AI inside.
 When the AI is needed, it shows the exact command to copy. This keeps it free, private and small. See [UI-PLAN.md](UI-PLAN.md).
 
 ## 8. Tests

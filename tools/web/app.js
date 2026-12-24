@@ -99,11 +99,9 @@ function tickRow(step) {
     el("span", { class: "soft small" }, `${step.title}. ${when}`)));
 }
 
-function showGuide(key, quiet) {
-  return el("button", { type: "button", class: quiet ? "btn quiet" : "btn", "data-focus": "guide " + key, onclick: async () => {
-    try { await api("/api/open", { key }); } catch { say(t("error.guide")); }
-  } }, quiet ? t("options.open") : t("today.show"));
-}
+const guideAddress = (key) => "#guide/" + encodeURIComponent(key);
+const showGuide = (key, quiet) => el("a", { class: quiet ? "btn quiet" : "btn", href: guideAddress(key), "data-focus": "guide " + key },
+  quiet ? t("options.open") : t("today.show"));
 
 const card = (...children) => el("div", { class: "card" }, ...children);
 const emptyScreen = (name) => [el("h1", {}, t(name + ".title")), card(el("p", {}, t(name + ".text")),
@@ -118,7 +116,7 @@ function nextCard() {
       el("div", {}, el("p", { class: "soft small" }, t("today.next")), el("h2", {}, next.what),
         el("p", {}, `${next.title}. ${next.date ? t("today.finish_by", { date: dated(next.date) }) : next.when || ""}`),
         step ? el("button", { type: "button", class: "btn quiet", "data-focus": "did", onclick: () => setTick(step, true) }, t("today.done_next")) : null),
-      option && option.has_guide ? showGuide(next.key) : copy(option ? option.command : "/guide", t(option && option.command === "/rank" ? "options.compare" : "options.start"))));
+      state.guides[next.key] ? showGuide(next.key) : copy(option ? option.command : "/guide", t(option && option.command === "/rank" ? "options.compare" : "options.start"))));
   }
   const coming = now.next_date;
   const pick = state.options.some((o) => o.status === "not_started") && !state.options.some((o) => o.status === "preparing");
@@ -238,18 +236,273 @@ function damagedScreen() {
     copy(request, t("damaged.copy")))];
 }
 
-const SCREENS = { today: todayScreen, options: optionsScreen };
-const current = () => (SCREENS[location.hash.slice(1)] ? location.hash.slice(1) : "today");
+// The Guide screen: one application from start to end.
+
+const BUTTONS = ["preparing", "submitted", "interview", "admitted", "awarded", "accepted", "rejected", "withdrawn"];
+const unconfirmed = (ok) => (ok ? null : el("span", { class: "warn" }, ` ${t("options.unconfirmed")}.`));
+const section = (name, ...children) => el("details", { "data-focus": "part " + name }, el("summary", {}, t(name)), ...children);
+const outside = (url, label) => (url ? el("a", { href: url, rel: "noopener noreferrer", target: "_blank" }, label) : null);
+const list = (tag, values) => el(tag, {}, ...values.map((v) => el("li", {}, v)));
+
+const SENT = ["submitted", "interview", "waitlisted", "admitted", "awarded"];
+const statusOf = (key) => (state.options.find((o) => o.key === key) || {}).status || "not_started";
+
+// Not sent, and every final date is behind: the same rule Today uses to stop offering steps.
+function tooLate(key) {
+  const dues = state.events.filter((e) => e.key === key && ["deadline", "saved_deadline"].includes(e.kind));
+  return !SENT.includes(statusOf(key)) && dues.length > 0 && dues.every((e) => e.passed);
+}
+
+// "Done" only for what the student ticked. Sending an application does not do its steps.
+function doneWord(e) {
+  if (e.kind === "opens") return t("days.passed");
+  const guide = state.guides[e.key];
+  const ticked = e.kind === "step" ? guide && guide.steps.some((s) => s.step === e.step && s.done)
+    : e.kind === "act_by" && state.early_done.some((d) => d.key === e.key && d.date === e.date);
+  return t(!ticked && SENT.includes(statusOf(e.key)) ? "guide.sent" : "guide.done");
+}
+
+function chosenKey() {
+  const part = location.hash.split("/")[1];
+  if (!part) return null;
+  try { return decodeURIComponent(part); } catch { return null; }
+}
+
+function guideList() {
+  const keys = Object.keys(state.guides);
+  if (!keys.length) return [el("h1", {}, t("guide.title")), card(el("p", {}, t("guide.none")), el("a", { class: "btn", href: "#options" }, t("today.see_options")))];
+  return [el("h1", {}, t("guide.title")), el("p", { class: "soft" }, t("guide.pick")), ...keys.map((key) => {
+    const option = state.options.find((o) => o.key === key);
+    return card(el("div", { class: "row" }, el("div", {}, el("h2", { class: "tight" }, option ? option.title : state.guides[key].title),
+      option ? el("p", { class: "soft small" }, `${option.place}. ${t("status." + option.status)}`) : null), showGuide(key, true)));
+  })];
+}
+
+function dateLine(e) {
+  const early = e.kind === "act_by";
+  return el("p", {}, el("b", {}, dated(e.date)), ". ", early ? term("early date", t("options.early")) : eventText(e),
+    early ? `: ${e.what}. ` : ". ", e.note, e.done ? ` ${doneWord(e)}.` : null, unconfirmed(e.confirmed));
+}
+
+// A countdown only for a step that is still to be done in time.
+function stepWhen(key, step) {
+  const status = statusOf(key);
+  if (ended({ status })) return "";
+  if (!step.done && SENT.includes(status) && !step.after_deadline) return t("guide.step_sent");
+  if (!step.done && tooLate(key)) return t("guide.step_late");
+  return step.date ? t("today.finish_by", { date: dated(step.date) }) : step.when;
+}
+
+function stepBlock(key, step, number, canTick) {
+  const when = stepWhen(key, step);
+  const took = step.takes ? ` ${t("guide.takes", { time: step.takes })}` : "";
+  const box = el("input", { type: "checkbox", "data-focus": `tick ${key} ${step.step}`, disabled: !canTick,
+    onchange: (ev) => setTick({ key, step: step.step }, ev.target.checked) });
+  box.checked = step.done;
+  const line = (name, value) => (value ? el("p", {}, el("b", {}, t(name) + " "), value) : null);
+  return el("div", { class: "step" },
+    el("label", { class: "tick" }, box, el("span", {}, el("b", {}, t("guide.step", { number, what: step.what })), el("br"),
+      el("span", { class: "soft small" }, when + took))),
+    el("details", { "data-focus": "how " + step.step }, el("summary", {}, t("guide.how")),
+      step.why ? el("p", {}, step.why) : null, step.do.length ? list("ol", step.do) : null,
+      line("guide.need", step.need), line("guide.cost", step.cost),
+      step.link ? el("p", {}, el("b", {}, t("guide.where") + " "), outside(step.link, step.link)) : null,
+      step.warning ? el("p", { class: "warn" }, `${t("guide.careful")} ${step.warning}`) : null,
+      line("guide.done_when", step.done_when)));
+}
+
+async function setStatus(key, status) {
+  await save("/api/status", { key, status });
+  $("main").querySelector('[data-focus="status now"]')?.focus(); // the pressed button is gone
+}
+
+function guideScreen() {
+  if (state.first_start) return emptyScreen("first");
+  const key = chosenKey(), guide = key === null ? null : state.guides[key];
+  if (!guide) return guideList();
+  const option = state.options.find((o) => o.key === key);
+  const status = option ? option.status : "not_started";
+  const dates = state.events.filter((e) => e.key === key && ["act_by", "deadline", "saved_deadline"].includes(e.kind));
+  const final = dates.find((e) => e.kind === "deadline");
+  const number = option && option.command.startsWith("/guide ") ? option.command.slice(6) : "";
+  const fact = (label, value) => el("div", {}, el("p", { class: "soft small" }, label), el("p", {}, el("b", {}, value)));
+  const over = ended({ status });
+  const canTick = !over;
+  const done = guide.steps.filter((s) => s.done).length;
+  const match = { met: "good", fixable: "warn", unclear: "warn", not_met: "bad" };
+  const out = [el("h1", {}, option ? option.title : guide.title),
+    el("p", {}, `${option ? option.place + ". " : ""}${guide.verdict}`),
+    guide.summary ? el("p", { class: "soft" }, guide.summary) : null];
+  if (status === "cannot_apply") out.push(card(el("p", { class: "bad" }, `${t("status.cannot_apply")}: ${option.why_not || ""}`)));
+  else if (over) out.push(card(el("p", { class: "warn" }, t("guide.status", { status: t("status." + status) }))));
+  if (tooLate(key)) out.push(card(el("p", { class: "warn" }, t("today.missed_final"))));
+  if (final && guide.deadline && final.date !== guide.deadline) {
+    out.push(card(el("p", { class: "warn" }, t("guide.old", { date: nice(guide.prepared) })), copy(option ? option.command : "/guide", t("guide.rebuild"), true)));
+  }
+  out.push(card(el("h2", { class: "tight" }, t("guide.dates")),
+    ...(dates.length ? dates.map(dateLine) : [el("p", {}, t(over ? "guide.no_dates" : "options.no_date"))]),
+    el("div", { class: "row" }, fact(t("col.pays"), guide.pays || t("funding." + (option ? option.funding : "unknown"))),
+      guide.not_pays ? fact(t("guide.not_pays"), guide.not_pays) : null)));
+  out.push(el("p", {}, copy(number ? "/apply " + number : "/apply", t("guide.write"))));
+  out.push(el("h2", {}, t("guide.steps") + " ", el("span", { class: "soft small" }, t("guide.count", { done, total: guide.steps.length }))),
+    card(...guide.steps.map((s, i) => stepBlock(key, s, i + 1, canTick))));
+  out.push(el("h2", {}, t("guide.details")), card(
+    section("guide.can", ...guide.eligibility.map((e) => el("p", {}, el("span", { class: match[e.status] || "warn" }, t("match." + (match[e.status] ? e.status : "unclear")) + " "),
+      `${e.requirement}. ${e.you}`, e.action ? el("span", {}, el("br"), e.action) : null))),
+    section("guide.papers", ...guide.documents.map((d) => el("p", {}, el("b", {}, d.name), `. ${d.how} `,
+      el("span", { class: d.status === "ready" ? "good" : "soft" }, t("paper." + d.status))))),
+    section("guide.money", ...guide.costs.map((c) => el("p", {}, el("b", {}, c.item), `: ${c.amount}. ${c.who_pays}`))),
+    guide.watch_out.length ? section("guide.watch", list("ul", guide.watch_out)) : null,
+    guide.ask_them.length ? section("guide.ask", list("ul", guide.ask_them)) : null,
+    guide.glossary.length ? section("guide.words", ...guide.glossary.map((w) => el("p", {}, el("b", {}, w.term + ". "), w.meaning))) : null,
+    section("guide.sources", el("ul", {}, ...guide.facts.map((f) => el("li", {}, el("b", {}, f.label + ": "), f.value + " ",
+        f.status === "verified" ? el("span", { class: "good" }, f.checked ? t("options.checked", { date: nice(f.checked) }) : t("options.unconfirmed"))
+          : el("span", { class: "warn" }, t("fact." + f.status)), " ", outside(f.url, t("guide.see"))))),
+      el("h3", {}, t("guide.pages")), el("ul", {}, ...guide.sources.map((s) => el("li", {}, s.url ? outside(s.url, s.title) : s.title, " ",
+        el("span", { class: s.checked ? "soft small" : "warn small" }, s.checked ? t("options.checked", { date: nice(s.checked) }) : t("guide.not_opened")))))))) ;
+  if (status !== "cannot_apply" || (option && option.command)) {
+    out.push(el("h2", {}, t("guide.news")), el("p", { tabindex: "-1", "data-focus": "status now" }, t("guide.status", { status: t("status." + status) })),
+      el("div", { class: "buttons" }, ...BUTTONS.filter((s) => s !== status && (status !== "cannot_apply" || s === "withdrawn")).map((s) =>
+        el("button", { type: "button", class: "btn quiet", "data-focus": "status " + s, onclick: () => setStatus(key, s) }, t("do." + s)))),
+      el("p", {}, t("guide.other") + " ", copy("/outcome", t("today.quiet_copy"), true)));
+  }
+  if (guide.has_page) out.push(el("p", {}, el("button", { type: "button", class: "btn quiet", "data-focus": "page", onclick: async () => {
+    try { await api("/api/open", { key }); } catch { say(t("error.guide")); }
+  } }, t("guide.print"))));
+  out.push(el("p", { class: "soft small" }, t("guide.promise", { date: guide.prepared ? nice(guide.prepared) : "" })));
+  return out;
+}
+
+// The Timeline screen: a drawing, and the same dates as a list.
+
+function svg(tag, attrs = {}, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+
+// Shapes, not only colours: diamond = early date, ringed circle = final, cross = passed, hollow tick = done.
+function shape(kind) {
+  if (kind === "final") return [svg("circle", { r: 9, class: "final" }), svg("circle", { r: 3, class: "dot" })];
+  if (kind === "early") return [svg("path", { d: "M0 -9L9 0L0 9L-9 0Z", class: "early" })];
+  if (kind === "done") return [svg("circle", { r: 7, class: "hollow" }), svg("path", { d: "M-4 0L-1 3L4 -3", class: "mark" })];
+  if (kind === "passed") return [svg("path", { d: "M-6 -6L6 6M6 -6L-6 6", class: "cross" })];
+  return [svg("circle", { r: 7, class: "todo" })];
+}
+
+const pinKind = (e) => (e.done ? "done" : e.passed ? "passed" : e.kind === "deadline" ? "final" : e.kind === "act_by" ? "early" : "todo");
+const RANK = { deadline: 4, act_by: 3, saved_deadline: 2, step: 1, opens: 0 };
+
+function track(events, at) {
+  const days = new Map();
+  events.forEach((e) => days.set(e.date, [...(days.get(e.date) || []), e]));
+  const open = events.filter((e) => !e.passed);
+  return svg("svg", { class: "track", "aria-hidden": "true", focusable: "false" },
+    svg("line", { x1: "0", x2: "100%", y1: "50%", y2: "50%", class: "axis" }),
+    ...(open.length ? [svg("rect", { x: at(state.date) + "%", width: at(open[open.length - 1].date) - at(state.date) + "%", y: "38%", height: "24%", rx: 4, class: "bar" })] : []),
+    ...[...days].map(([date, same]) => {
+      // One mark for a day: something still to do is shown before something done, then the more important kind.
+      const top = [...same].sort((a, b) => a.done - b.done || RANK[b.kind] - RANK[a.kind])[0];
+      return svg("svg", { x: at(date) + "%", y: "50%", overflow: "visible" }, ...shape(pinKind(top)),
+        ...(same.length > 1 ? [svg("text", { y: -11, "text-anchor": "middle", class: "many" }, String(same.length))] : []));
+    }));
+}
+
+function scale(first, last, at) {
+  const months = [], day = new Date(first + "T00:00:00Z");
+  day.setUTCDate(1);
+  day.setUTCMonth(day.getUTCMonth() + 1);
+  while (day.toISOString().slice(0, 10) <= last) {
+    months.push(day.toISOString().slice(0, 10));
+    day.setUTCMonth(day.getUTCMonth() + 1);
+  }
+  const every = Math.max(1, Math.ceil(months.length / 6));
+  const shown = months.filter((m, i) => i % every === 0 && at(m) < 92);
+  // The year is written on the first label and wherever it changes.
+  const label = (iso, i) => new Date(iso + "T00:00:00Z").toLocaleDateString(words._locale,
+    { timeZone: "UTC", month: "short", year: !i || shown[i - 1].slice(0, 4) !== iso.slice(0, 4) ? "numeric" : undefined });
+  return svg("svg", { class: "scale", "aria-hidden": "true", focusable: "false" },
+    ...shown.map((m, i) => svg("text", { x: at(m) + "%", y: 14 }, label(m, i))));
+}
+
+function laneNote(events) {
+  const early = events.find((e) => e.kind === "act_by"), final = events.find((e) => e.kind === "deadline");
+  const after = (e) => (e.done ? ` (${doneWord(e)})` : e.passed ? ` (${t("days.passed")})` : "") + (e.confirmed ? "" : `. ${t("options.unconfirmed")}`);
+  const parts = [];
+  if (early) parts.push(`${t("options.early")}: ${nice(early.date)}${after(early)}`);
+  if (final) parts.push(`${t("timeline.final")}: ${nice(final.date)}${after(final)}`);
+  return parts.length ? parts.join(". ") : t("timeline.no_final");
+}
+
+async function saveCalendar() {
+  try {
+    const response = await fetch("/api/calendar", { headers: { "X-Token": token } });
+    if (!response.ok) throw new Error(response.status);
+    const address = URL.createObjectURL(await response.blob());
+    const a = el("a", { href: address, download: "plan.ics" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(address), 10000);
+    say(t("timeline.saved"));
+  } catch {
+    say(t("timeline.not_saved"));
+  }
+}
+
+function timelineScreen() {
+  if (state.first_start) return emptyScreen("first");
+  if (!state.options.length && !state.events.length) return emptyScreen("empty");
+  const events = state.events;
+  const out = [el("h1", {}, t("timeline.title")), el("p", { class: "soft" }, t("timeline.intro"))];
+  const lanes = new Map();
+  events.forEach((e) => lanes.set(e.key, [...(lanes.get(e.key) || []), e]));
+  const open = state.options.filter((o) => !ended(o) && !lanes.has(o.key));
+  if (events.length) {
+    const first = [state.date, events[0].date].sort()[0], last = [state.date, events[events.length - 1].date].sort()[1];
+    const span = Math.max(1, Date.parse(last) - Date.parse(first));
+    const at = (iso) => Math.round((2 + 96 * (Date.parse(iso) - Date.parse(first)) / span) * 10) / 10; // room for the marks at both ends
+    const byFinal = (list) => (list.find((e) => e.kind === "deadline") || list[list.length - 1]).date;
+    out.push(card(el("div", { class: "lane head" }, el("span", { class: "soft small" }, `${nice(first)} - ${nice(last)}`), scale(first, last, at)),
+      ...[...lanes].sort((a, b) => byFinal(a[1]).localeCompare(byFinal(b[1]))).map(([key, mine]) => el("div", { class: "lane" },
+        el("div", {}, state.guides[key] ? el("a", { href: guideAddress(key) }, el("b", {}, mine[0].title)) : el("b", {}, mine[0].title), el("br"),
+          el("span", { class: "soft small" }, laneNote(mine))), track(mine, at))),
+      el("div", { class: "key" }, ...["todo", "done", "early", "final", "passed"].map((kind) => el("span", {},
+        svg("svg", { width: 20, height: 20, viewBox: "-10 -10 20 20", "aria-hidden": "true" }, ...shape(kind)), t("key." + kind)))),
+      el("p", { class: "soft small" }, t("timeline.number"))));
+  }
+  if (open.length) out.push(card(el("p", {}, el("b", {}, t("options.no_date"))), ...open.map((o) => el("p", {}, `${o.title}. ${o.date_note || ""}`))));
+  if (events.length) {
+    out.push(el("h2", {}, t("timeline.list")), el("table", {},
+      el("thead", {}, el("tr", {}, ...["when", "what", "for"].map((c) => el("th", { scope: "col" }, t("col." + c))))),
+      el("tbody", {}, ...events.map((e) => el("tr", {},
+        el("td", {}, el("b", {}, nice(e.date)), el("br"), el("span", { class: "soft small" },
+          e.done ? doneWord(e) : tooLate(e.key) && !e.passed ? t("guide.late") : daysLeft(e.days_left))),
+        cell(t("col.what"), eventText(e), e.kind === "act_by" ? el("span", {}, " ", term("early date", t("options.early"))) : null,
+          e.note ? el("span", { class: "small" }, `. ${e.note}`) : null, unconfirmed(e.confirmed)),
+        cell(t("col.for"), e.title))))),
+      el("p", {}, el("button", { type: "button", class: "btn", "data-focus": "calendar", onclick: saveCalendar }, t("timeline.calendar"))));
+  }
+  if (state.today.problems.length) out.push(card(el("p", { class: "warn" }, t("problems"))));
+  return out;
+}
+
+const SCREENS = { today: todayScreen, options: optionsScreen, guide: guideScreen, timeline: timelineScreen };
+const current = () => {
+  const name = location.hash.slice(1).split("/")[0];
+  return SCREENS[name] ? name : "today";
+};
 
 function render() {
   const name = current(), main = $("main");
   const focused = document.activeElement && document.activeElement.dataset.focus;
-  const open = main.querySelector("details")?.open;
+  const opened = new Set([...main.querySelectorAll("details[open]")].map((n) => n.dataset.focus));
   $("menu").replaceChildren(el("strong", {}, "AI Academic Search"), ...Object.keys(SCREENS).map((s) =>
     el("a", { href: "#" + s, "aria-current": s === name ? "page" : null }, t("menu." + s))));
   document.title = `${t("menu." + name)} - AI Academic Search`;
   main.replaceChildren(...(state.damaged ? damagedScreen() : SCREENS[name]()).filter(Boolean));
-  if (open && main.querySelector("details")) main.querySelector("details").open = true;
+  main.querySelectorAll("details").forEach((n) => { n.open = opened.has(n.dataset.focus); });
   if (focused) [...main.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === focused)?.focus();
 }
 
@@ -278,6 +531,7 @@ addEventListener("hashchange", () => {
   if (location.hash.startsWith("#key=")) { location.reload(); return; }
   if (!state) return;
   render();
+  $("main").querySelectorAll("details").forEach((n) => { n.open = false; });
   $("main").focus({ preventScroll: true });
   scrollTo(0, 0);
 });
