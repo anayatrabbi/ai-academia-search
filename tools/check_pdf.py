@@ -269,14 +269,26 @@ def page_text(doc, content, resources, cache, depth=0):
     out, shown, lost = [], 0, 0
     known, font, operands = fonts(doc, resources, cache), None, []
     y = last_y = 0.0
+    marks = []  # for each open marked part: the real letters written beside its shapes, or None
 
-    def show(raw):
-        nonlocal shown, lost, last_y
-        if not isinstance(raw, bytes):
-            return
+    def new_line():
+        nonlocal last_y
         if out and abs(y - last_y) > 1:
             out.append("\n")
         last_y = y
+
+    def show(raw):
+        nonlocal shown, lost
+        if not isinstance(raw, bytes):
+            return
+        actual = next((i for i, mark in enumerate(marks) if mark is not None), None)
+        if actual is not None:  # the letters are given once, whatever shapes draw them
+            if marks[actual]:
+                new_line()
+                out.append(marks[actual])
+                marks[actual] = ""
+            return
+        new_line()
         width, mapping = font or (1, {})
         for i in range(0, len(raw) - width + 1, width):
             letters = mapping.get(int.from_bytes(raw[i:i + width], "big"))
@@ -291,6 +303,12 @@ def page_text(doc, content, resources, cache, depth=0):
             operands.append(value)
             continue
         numbers = [v for v in operands if isinstance(v, (int, float))]
+        if value in ("BDC", "BMC"):
+            props = doc.dict(operands[-1]) if value == "BDC" and operands else {}
+            actual = props.get("ActualText")
+            marks.append(actual.decode("utf-16", "replace") if isinstance(actual, bytes) and actual.startswith(b"\xfe\xff") else None)
+        elif value == "EMC" and marks:
+            marks.pop()
         if value == "Tf" and len(operands) >= 2:
             font = known.get(operands[-2])
         elif value == "BT":

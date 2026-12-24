@@ -20,7 +20,7 @@ def stream(data, extra=""):
     return f"<< /Filter /FlateDecode /Length {len(packed)} {extra}>>\nstream\n".encode() + packed + b"\nendstream"
 
 
-def pdf(pages, mapped=True, encrypted=False):
+def pdf(pages, mapped=True, encrypted=False, content_after=""):
     """A small PDF like a browser makes: two-byte glyph numbers and a table back to letters."""
     letters = sorted({c for page in pages for line in page for c in line}) or ["a"]
     code = {c: n for n, c in enumerate(letters, 1)}
@@ -31,7 +31,7 @@ def pdf(pages, mapped=True, encrypted=False):
     kids = []
     for number, lines in enumerate(pages):
         page, content = 5 + 2 * number, 6 + 2 * number
-        body = "BT /F1 12 Tf 1 0 0 1 50 780 Tm\n" + "".join(f"0 -16 Td <{''.join(f'{code[c]:04X}' for c in line)}> Tj\n" for line in lines) + "ET"
+        body = "BT /F1 12 Tf 1 0 0 1 50 780 Tm\n" + "".join(f"0 -16 Td <{''.join(f'{code[c]:04X}' for c in line)}> Tj\n" for line in lines) + content_after + "ET"
         objects[page] = f"<< /Type /Page /Parent 2 0 R /Contents {content} 0 R >>".encode()
         objects[content] = stream(body.encode())
         kids.append(f"{page} 0 R")
@@ -70,6 +70,15 @@ class Samples(Base):
     def test_good_bangla_passes(self):
         self.assertEqual(self.failed(pdf([BANGLA]), max_pages=2), [])
         self.assertIn("Bangla", self.run_tool(pdf([BANGLA]))[1])  # said: letter shapes are not proven
+
+    def test_joined_letters_stored_beside_their_shapes_are_read(self):
+        """Chrome gives a joined Bangla letter a shape with no name, and writes the real letters around it."""
+        word = "ক্ষমতা"
+        hidden = "/Span <</ActualText <FEFF" + word.encode("utf-16-be").hex() + ">>> BDC 0 -16 Td <0F00> Tj <0F01> Tj EMC\n"
+        data = pdf([ENGLISH], content_after=hidden * 40)
+        texts, shown, lost, _ = check_pdf.read_pdf(data)
+        self.assertEqual((texts[0].count(word), lost), (40, 0))
+        self.assertEqual(self.failed(data), [])
 
     def test_broken_no_readable_text(self):
         for data in (pdf([[]]), pdf([ENGLISH], mapped=False)):
