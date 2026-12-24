@@ -104,6 +104,7 @@ send anything. If a bad web page tricks one, it can do little harm.
 | `guide_view.py` | What the Guide screen may show from a `guide.json` |
 | `more_screens.py` | What the Papers, What can I do? and About me screens may show |
 | `records.py` | Dated copies of rules, untouched copies of what was sent, one record for each application. Used through `tracker.py` |
+| `check_pdf.py` | Checks a PDF before it is submitted: readable text, email address, pages, size, an almost empty last page. `report.py doc` runs it |
 | `copy_check.py` | Finds words copied from the saved rules into a draft |
 | `common.py` | Shared helpers: dates, web addresses, safe saving and the lock |
 
