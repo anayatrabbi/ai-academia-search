@@ -7,7 +7,7 @@ Input `$ARGUMENTS`: `profile`, `search`, `documents` or `all`. If empty, ask.
 
 | Part | Files |
 |---|---|
-| `profile` | `profile/profile.md` |
+| `profile` | `profile/profile.md`, `profile/setup-draft.md` (answers kept from a `/setup` that was stopped) |
 | `search` | `data/opportunities.json`, `data/tracker.csv`, `data/progress.json`, `data/papers.json`, `data/referees.json` (ticked steps, papers, referees), everything in `reports/` except `.gitkeep` |
 | `documents` | everything in `documents/` except `README.md` and `.gitkeep` files |
 
