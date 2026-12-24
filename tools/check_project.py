@@ -20,7 +20,7 @@ from pathlib import Path  # noqa: E402
 from common import ROOT, UserError, run  # noqa: E402
 
 # The only commands that may run without asking the student.
-TOOLS = ("opportunities", "tracker", "report", "grade", "fetch_page", "robots_check", "page_guard", "plan_data")
+TOOLS = ("opportunities", "tracker", "report", "grade", "fetch_page", "robots_check", "page_guard", "plan_data", "copy_check")
 ALLOW = {"Skill(academic-assistant)"} | {f"Bash({python} tools/{tool}.py:*)" for tool in TOOLS for python in ("python", "python3")}
 # These must stay. More of them is safer, so extra rules are fine.
 ASK = {"Edit(.claude/**)", "Edit(tools/**)", "Edit(.github/**)", "Bash(git push:*)"}
