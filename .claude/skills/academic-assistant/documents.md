@@ -12,7 +12,8 @@ or meeting. If a paragraph needs a fact the profile lacks, ask the student. When
 Some programmes forbid it or ask for a declaration. If it is forbidden, give an outline, questions and feedback, not text.
 
 ## Statement of purpose or motivation letter (`statement.md`)
-Read the call: some give exact questions, a length, a font or a language. Those rules beat everything below.
+Read the call: some give exact questions, a length, a font or a language. Those rules beat everything below. Answer every
+question it asks. Do not repeat its sentences back: five words in a row from the call read as copied.
 1. **Direction**: the problem or subject the student wants to work on, and what started it. A real moment, not "since childhood".
 2. **Preparation**: two or three pieces of evidence (course, project, job) with what they did and what came out.
 3. **Why this programme**: named modules, labs or people from the official page, tied to the direction.

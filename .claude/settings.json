@@ -9,7 +9,8 @@
       "Bash(python tools/fetch_page.py:*)", "Bash(python3 tools/fetch_page.py:*)",
       "Bash(python tools/robots_check.py:*)", "Bash(python3 tools/robots_check.py:*)",
       "Bash(python tools/page_guard.py:*)", "Bash(python3 tools/page_guard.py:*)",
-      "Bash(python tools/plan_data.py:*)", "Bash(python3 tools/plan_data.py:*)"
+      "Bash(python tools/plan_data.py:*)", "Bash(python3 tools/plan_data.py:*)",
+      "Bash(python tools/copy_check.py:*)", "Bash(python3 tools/copy_check.py:*)"
     ],
     "ask": [
       "Edit(.claude/**)", "Edit(tools/**)", "Edit(.github/**)", "Bash(git push:*)"

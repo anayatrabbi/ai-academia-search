@@ -103,6 +103,8 @@ send anything. If a bad web page tricks one, it can do little harm.
 | `app.py`, `web/` | The seven screens. Started with `start.bat` or `start.command` |
 | `guide_view.py` | What the Guide screen may show from a `guide.json` |
 | `more_screens.py` | What the Papers, What can I do? and About me screens may show |
+| `records.py` | Dated copies of rules, untouched copies of what was sent, one record for each application. Used through `tracker.py` |
+| `copy_check.py` | Finds words copied from the saved rules into a draft |
 | `common.py` | Shared helpers: dates, web addresses, safe saving and the lock |
 
 ### Layer 6: private data
