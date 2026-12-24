@@ -4,7 +4,7 @@ A guide is written by the AI or by hand, so every value is taken as text or left
 out, and only web addresses become links. Dates to act on are not taken from
 here: the screen uses the same timeline as every other screen.
 """
-from common import is_web_url, parse_day
+from common import is_web_url, parse_day, slugify
 from plan_data import guide_steps, read_store
 
 
@@ -49,10 +49,10 @@ def guide_view(root, key, guide):
                       "done": kept["done"], "after_deadline": kept["after_deadline"], "do": lines(step.get("do")), "link": link(step.get("link")),
                       **{f: text(step.get(f)) for f in ("why", "need", "cost", "takes", "warning", "done_when")}})
     papers = read_store(root, "papers").values()
-    ready = {p["name"].casefold() for p in papers if p["status"] == "ready" and key in p["needed_by"]}
+    ready = {slugify(p["name"]) for p in papers if p["status"] == "ready" and key in p["needed_by"]}
     documents = rows(guide, "documents", "name", "how", "status")
     for doc in documents:  # what the student says now is newer than the guide
-        if doc["name"].casefold() in ready:
+        if slugify(doc["name"]) in ready:
             doc["status"] = "ready"
         elif doc["status"] != "optional":
             doc["status"] = "todo"

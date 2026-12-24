@@ -19,11 +19,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import ics_file
+import more_screens
 import tracker
-from common import ROOT, UserError, is_web_url, locked, parse_day, read_json, run
+from common import ROOT, UserError, is_web_url, locked, parse_day, read_json, run, slugify
 from guide_view import guide_view
 from opportunities import load, next_due
-from plan_data import guide_steps, read_store, tick, tick_early
+from plan_data import REFEREE_STATUS, PAPER_STATUS, guide_steps, read_store, set_paper, set_referee, sync_guide, tick, tick_early
 from timeline import read_guides, ruled_out, timeline, today_view
 from tracker import OPEN, read_rows
 
@@ -185,9 +186,48 @@ def set_status(root, today, key, status):
         tracker.update(path, key, today, unsend=True, **fields)
 
 
+def known_keys(root):
+    return (load(root / "data" / "opportunities.json")["items"].keys() | read_guides(root)[0].keys()
+            | {r["key"] for r in tracker.read_rows(root / "data" / "tracker.csv")})
+
+
+def mark_paper(root, ident, status):
+    if not isinstance(ident, str) or status not in PAPER_STATUS:
+        raise UserError("no such paper or status")
+    with locked(root / "data" / "papers.json"):
+        guides = read_guides(root)[0]
+        paper = next((p for p in more_screens.papers(root, guides) if p["id"] == ident), None)
+        if not paper:
+            raise UserError("no such paper")
+        for key in paper["unsaved"]:  # a guide that was never saved: keep its link to the paper
+            sync_guide(root, key, guides[key])
+        set_paper(root, paper["name"], status)
+
+
+def referee_change(root, today, data):
+    """A new person, or where one person is with one application."""
+    ident, name, role, key, status = (data.get(f) for f in ("id", "name", "role", "key", "status"))
+    short = lambda v: isinstance(v, str) and v.strip() and len(v) <= 120
+    with locked(root / "data" / "referees.json"):
+        if ident is None:
+            if not short(name) or (role and not short(role)):
+                raise UserError("a name of at most 120 letters is needed")
+            if slugify(name.strip()) in read_store(root, "referees"):
+                raise UserError("a person with this name is already listed")  # never write over them
+        else:
+            person = read_store(root, "referees").get(ident) if isinstance(ident, str) else None
+            if not person or not isinstance(key, str) or status not in REFEREE_STATUS or key not in known_keys(root):
+                raise UserError("no such referee, application or status")
+            name, role = person["name"], None
+        if (key is None) != (status is None) or (key is not None and
+                                                 (not isinstance(key, str) or key not in known_keys(root) or status not in REFEREE_STATUS)):
+            raise UserError("an application and a status go together")
+        set_referee(root, name.strip(), today, role and role.strip(), key, status)
+
+
 def build_state(root, today):
     base = {"date": today.isoformat(), "version": version(root, today), "goal": goal(root),
-            "words": read_json(Path(__file__).resolve().parent / "words.json")["words"]}
+            "words": read_json(Path(__file__).resolve().parent / "words.json")["words"], "commands": more_screens.commands()}
     try:
         guides, _ = read_guides(root)
         found, rows = options(root, today, guides)
@@ -196,7 +236,15 @@ def build_state(root, today):
         ticked = early_done(root, today)
         events = [{k: v for k, v in e.items() if k != "url"} for e in dated_events(root, today, guides)]
         shown = {key: guide_view(root, key, guide) for key, guide in guides.items()}
-        json.dumps([found, view, events, shown], allow_nan=False)  # a browser cannot read NaN
+        by_key = {o["key"]: o for o in found}
+        finals = {}
+        for event in events:
+            if event["kind"] in ("deadline", "saved_deadline"):
+                finals.setdefault(event["key"], []).append(event["passed"])
+        late = {k for k, passed in finals.items() if all(passed) and rows.get(k, {}).get("status", "preparing") == "preparing"}
+        rest = {"papers": more_screens.shown_papers(root, guides, rows, by_key, late), "referees": more_screens.referees(root, by_key),
+                "about": more_screens.about(root)}
+        json.dumps([found, view, events, shown, rest], allow_nan=False)  # a browser cannot read NaN
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing
         print(f"damaged data: {exc!r}", file=sys.stderr)
         where = re.search(r"(opportunities\.json|tracker\.csv|progress\.json|papers\.json|referees\.json)", str(exc))
@@ -204,7 +252,7 @@ def build_state(root, today):
     rejected = [r for r in rows.values() if r["status"] == "rejected" and parse_day(r["last_news"])
                 and (today - parse_day(r["last_news"])).days <= 14]
     open_option = next((o["key"] for o in found if o["status"] == "not_started" and (o["days_left"] is None or o["days_left"] >= 0)), None)
-    return {**base, "first_start": not (root / "profile" / "profile.md").is_file() and not found, "options": found, "today": view, "early_done": ticked, "events": events, "guides": shown,
+    return {**base, "first_start": not (root / "profile" / "profile.md").is_file() and not found, "options": found, "today": view, "early_done": ticked, "events": events, "guides": shown, **rest,
             "rejected": rejected[-1]["title"] if rejected else None, "next_option": open_option}
 
 
@@ -272,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.ours() or not (starting or self.secret()) or (origin is not None and origin != f"http://{self.headers.get('Host')}")
                 or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
             return self.send(403, {"error": "forbidden"})
-        if self.path not in ("/api/start", "/api/tick", "/api/early", "/api/open", "/api/status"):
+        if self.path not in ("/api/start", "/api/tick", "/api/early", "/api/open", "/api/status", "/api/paper", "/api/referee"):
             return self.send(404, {"error": "not found"})
         if length > MAX_BODY:
             return self.send(413, {"error": "too large"})
@@ -295,6 +343,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise UserError("key and status are needed")
                 set_status(self.server.root, self.server.today or date.today(), data.get("key"), data.get("status"))
+                return self.send(200, {"ok": True})
+            if self.path in ("/api/paper", "/api/referee"):
+                if not isinstance(data, dict):
+                    raise UserError("details are needed")
+                if self.path == "/api/paper":
+                    mark_paper(self.server.root, data.get("id"), data.get("status"))
+                else:
+                    referee_change(self.server.root, self.server.today or date.today(), data)
                 return self.send(200, {"ok": True})
             guides = read_guides(self.server.root)[0]
             key = data.get("key") if isinstance(data, dict) else None

@@ -56,7 +56,11 @@ function copy(command, label, quiet) {
 function term(name, label) {
   const found = state.words.find((w) => w.term === name);
   if (!found) return label;
-  return el("button", { type: "button", class: "word", onclick: () => {
+  return wordButton(found, label, "term " + name);
+}
+
+function wordButton(found, label, focus) {
+  return el("button", { type: "button", class: "word", "data-focus": focus, onclick: () => {
     $("word-title").textContent = found.term;
     $("word").querySelector("p").textContent = found.meaning;
     $("word").querySelector("button").textContent = t("close");
@@ -72,13 +76,16 @@ async function api(path, body) {
 }
 
 async function save(path, body) {
+  let saved = true;
   try {
     await api(path, body);
     say(t("tick.saved"));
   } catch {
+    saved = false;
     say(t("error.save"));
   }
   await load();
+  return saved;
 }
 
 const setTick = (step, done) => save("/api/tick", { key: step.key, step: step.step, done });
@@ -488,7 +495,150 @@ function timelineScreen() {
   return out;
 }
 
-const SCREENS = { today: todayScreen, options: optionsScreen, guide: guideScreen, timeline: timelineScreen };
+// Papers and people
+
+// Nothing is saved until the button is pressed: arrow keys change a list while it is only being read.
+const picker = (label, value, choices, change, focus) => {
+  const button = el("button", { type: "button", class: "btn quiet", "data-focus": "save " + focus, disabled: true,
+    "aria-label": `${t("save")}: ${label}`, onclick: () => change(select.value) }, t("save"));
+  const select = el("select", { "data-focus": focus, "aria-label": label, onchange: () => { button.disabled = select.value === value; } },
+    ...choices.map(([v, text]) => el("option", { value: v }, text)));
+  select.value = value;
+  return el("span", { class: "pick" }, select, button);
+};
+
+function papersScreen() {
+  if (state.first_start) return emptyScreen("first");
+  const rows = state.papers.map((p) => el("tr", {},
+    el("td", {}, el("b", {}, p.name), ...p.needed_by.map((n) => n.how).filter((h, i, all) => h && all.indexOf(h) === i)
+      .map((h) => el("span", { class: "soft small" }, el("br"), h))),
+    cell(t("col.needed"), p.needed_by.map((n) => n.title + (n.optional ? ` (${t("paper.optional")})` : "")).join(", ") || t("papers.nobody")),
+    cell(t("col.status"), picker(`${t("col.status")}: ${p.name}`, p.status, ["todo", "ready"].map((s) => [s, t("paper." + s)]),
+      (status) => save("/api/paper", { id: p.id, status }), "paper " + p.id))));
+  const applications = state.options.filter((o) => !ended(o) && !tooLate(o.key) && (o.status !== "not_started" || state.guides[o.key]));
+  const statuses = ["to_ask", "asked", "agreed", "sent", "declined"].map((s) => [s, t("referee." + s)]);
+  const person = (r) => {
+    const free = applications.filter((o) => !r.applications.some((a) => a.key === o.key));
+    const over = (key) => ended({ status: statusOf(key) }) || tooLate(key);
+    return card(el("h3", {}, r.name), r.role ? el("p", { class: "soft small" }, r.role) : null,
+      ...r.applications.map((a) => el("div", { class: "entry" },
+        el("p", {}, el("b", {}, a.title), a.since ? el("span", { class: "soft small" }, `. ${t("papers.since", { date: nice(a.since) })}`) : null),
+        picker(`${r.name}, ${a.title}`, a.status, statuses, (status) => save("/api/referee", { id: r.id, key: a.key, status }), `referee ${r.id} ${a.key}`),
+        over(a.key) ? el("p", { class: "soft small" }, t("papers.finished"))
+          : ["to_ask", "asked", "agreed"].includes(a.status)
+          ? el("p", {}, copy(a.command, t(a.status === "to_ask" ? "papers.ask" : "papers.remind"), true)) : null)),
+      free.length ? el("label", { class: "field" }, t("papers.link"), picker(t("papers.link"), "", [["", t("papers.choose")], ...free.map((o) => [o.key, o.title])],
+        (key) => save("/api/referee", { id: r.id, key, status: "to_ask" }), "link " + r.id)) : null);
+  };
+  const name = el("input", { type: "text", maxlength: 120, required: true, "data-focus": "new name" });
+  const role = el("input", { type: "text", maxlength: 120, "data-focus": "new role" });
+  name.value = draft.name;
+  role.value = draft.role;
+  name.addEventListener("input", () => { draft.name = name.value; });
+  role.addEventListener("input", () => { draft.role = role.value; });
+  const form = el("form", { class: "filters", onsubmit: async (ev) => {
+    ev.preventDefault();
+    if (!draft.name.trim()) return;
+    const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (state.referees.some((r) => plain(r.name) === plain(draft.name))) { say(t("papers.exists")); return; }
+    const body = { name: draft.name, role: draft.role };
+    draft.name = draft.role = "";
+    if (!await save("/api/referee", body)) {
+      Object.assign(draft, body); // keep what was typed
+      render();
+    }
+  } }, el("label", {}, t("papers.name"), name), el("label", {}, t("papers.role"), role),
+    el("button", { type: "submit", class: "btn", "data-focus": "add referee" }, t("papers.add")));
+  return [el("h1", {}, t("papers.title")), el("p", { class: "soft" }, t("papers.intro")),
+    rows.length ? el("table", {}, el("thead", {}, el("tr", {}, ...["paper", "needed", "status"].map((c) => el("th", { scope: "col" }, t("col." + c))))),
+      el("tbody", {}, ...rows)) : card(el("p", {}, t("papers.none")), el("a", { class: "btn quiet", href: "#options" }, t("today.see_options"))),
+    el("h2", {}, t("papers.referees")), ...state.referees.map(person),
+    card(el("p", {}, t(state.referees.length ? "papers.more" : "papers.no_referee")), form)];
+}
+
+const draft = { name: "", role: "", find: "" }; // what is being typed survives a reload of the data
+
+// What can I do?
+
+function helpScreen() {
+  const holder = el("div", {});
+  const fill = () => {
+    const wanted = draft.find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (...texts) => wanted.every((w) => texts.join(" ").toLowerCase().includes(w));
+    const commands = state.commands.filter((c) => hit("/" + c.name, c.about, words["find." + c.name] || ""));
+    const found = state.words.filter((w) => hit(w.term, w.meaning));
+    holder.replaceChildren(
+      ...commands.map((c) => card(el("div", { class: "row" }, el("div", {}, el("p", {}, el("b", {}, c.about || "/" + c.name))),
+        copy("/" + c.name, t("help.copy", { command: "/" + c.name }), true)))),
+      ...(found.length ? [el("h2", {}, t("guide.words")), card(...found.map((w) => el("p", {}, el("b", {}, w.term + ". "), w.meaning)))] : []),
+      ...(commands.length || found.length ? [] : [el("p", {}, t("help.none"))]));
+  };
+  const search = el("input", { type: "search", "data-focus": "find", oninput: (ev) => { draft.find = ev.target.value; fill(); } });
+  search.value = draft.find;
+  fill();
+  return [el("h1", {}, t("menu.help")), el("p", { class: "soft" }, t("help.intro")),
+    el("div", { class: "filters" }, el("label", {}, t("help.search"), search)), holder];
+}
+
+// About me
+
+const FIX = { degree: "goal", subjects: "goal", countries: "countries", start: "goal", citizenship: "person", education: "education",
+  grade: "education", lowest_grade: "education", tests: "tests", funding: "money", referees: "referees" };
+
+function meScreen() {
+  const about = state.about;
+  if (!about) return emptyScreen("first");
+  if (about.unreadable) return [el("h1", {}, t("menu.me")), card(el("p", { class: "warn" }, t("me.unreadable")), copy("/setup", t("first.button")))];
+  const part = (name, content, command) => [el("h2", {}, t(name)),
+    card(...(content.length ? content : [el("p", { class: "soft" }, t("me.nothing"))]), el("p", {}, copy(command, t("me.change", { command }), true)))];
+  const pairs = (list) => list.map(([label, value]) => el("p", {}, el("b", {}, label + ". "), value));
+  return [el("h1", {}, t("menu.me")), el("p", { class: "soft" }, t("me.intro")),
+    el("h2", {}, t("me.missing")),
+    card(...(about.missing.length ? about.missing.map((m) => el("p", {}, el("span", { class: "warn" }, t("missing." + m) + " "),
+      copy("/setup " + FIX[m], t("me.add", { command: "/setup " + FIX[m] }), true))) : [el("p", {}, t("me.complete"))])),
+    ...part("me.goal", pairs(about.goal), "/setup goal"),
+    ...part("me.you", pairs(about.person), "/setup person"),
+    ...part("me.studies", about.studies.flatMap((s) => [el("h3", {}, s.title), ...pairs(s.lines)]), "/setup education"),
+    ...part("me.tests", about.tests.map(([name, score, taken, until]) => el("p", {}, el("b", {}, name + ". "),
+      [score, taken && t("me.taken", { date: taken }), until && t("me.until", { date: until })].filter(Boolean).join(", "))), "/setup tests"),
+    ...part("me.money", pairs(about.money), "/setup money"),
+    el("p", { class: "soft small" }, t("me.private"))];
+}
+
+// A term anywhere opens its explanation: the first time it appears in each part of a screen.
+function explain(main) {
+  if (current() === "help") return; // every meaning is written out there
+  const guide = current() === "guide" && state.guides[chosenKey()];
+  const meanings = new Map([...state.words, ...(guide ? guide.glossary : [])].filter((w) => w.term).map((w) => [w.term.toLowerCase(), w]));
+  if (!meanings.size) return;
+  const escaped = [...meanings.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})(s?)(?![\\p{L}\\p{N}])`, "iu");
+  const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  const used = new Map();
+  let count = 0;
+  for (let node of texts) {
+    // Not inside something that already does a thing when pressed, and not in a heading or a drawing.
+    if (node.parentElement.closest("a, button, label, summary, select, option, h1, h2, h3, th, svg")) continue;
+    const block = node.parentElement.closest(".card, tr, details") || main;
+    if (!used.has(block)) used.set(block, new Set());
+    while (node) {
+      const found = pattern.exec(node.data);
+      if (!found) break;
+      const word = meanings.get(found[1].toLowerCase()), after = node.splitText(found.index + found[0].length);
+      if (!used.get(block).has(word)) {
+        used.get(block).add(word);
+        const hit = node.splitText(found.index);
+        hit.replaceWith(wordButton(word, hit.data, `word ${count++}`));
+      }
+      node = after;
+    }
+  }
+}
+
+const SCREENS = { today: todayScreen, options: optionsScreen, guide: guideScreen, timeline: timelineScreen, papers: papersScreen,
+  help: helpScreen, me: meScreen };
 const current = () => {
   const name = location.hash.slice(1).split("/")[0];
   return SCREENS[name] ? name : "today";
@@ -502,6 +652,7 @@ function render() {
     el("a", { href: "#" + s, "aria-current": s === name ? "page" : null }, t("menu." + s))));
   document.title = `${t("menu." + name)} - AI Academic Search`;
   main.replaceChildren(...(state.damaged ? damagedScreen() : SCREENS[name]()).filter(Boolean));
+  if (!state.damaged) explain(main);
   main.querySelectorAll("details").forEach((n) => { n.open = opened.has(n.dataset.focus); });
   if (focused) [...main.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === focused)?.focus();
 }

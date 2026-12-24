@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import app, common, opportunities, plan_data, tracker  # noqa: E402,E401
+import app, common, more_screens, opportunities, plan_data, tracker  # noqa: E402,E401
 
 TODAY = date(2026, 12, 23)
 KEY = "ministry_state-award_2027"
@@ -365,6 +365,153 @@ class Guide(Base):
         self.assertEqual(self.request("/api/calendar")[0], 400)
 
 
+PROFILE = """# Student profile
+<!-- a note -->
+## Goal
+- **Degree wanted:** master
+- **Subjects:** computing
+- **Target countries:** <!-- in order -->
+- **Start:** autumn 2027
+## Person
+- **Name:** Invented Student
+- **Email:** invented@example.org
+- **Phone:** 000
+- **Citizenship:** Bangladesh
+## Education
+<!-- One block per degree -->
+### BSc, Computer Science
+- **University, country:** Invented University, Bangladesh
+- **Grade:** 3.45 out of 4.00
+- **Lowest passing grade:** not given
+## Tests
+| Test | Score | Date taken | Valid until |
+|------|-------|------------|-------------|
+## Money
+- **Funding needed:** full only
+"""
+
+
+class Rest(Base):
+    def post(self, path, body, **headers):
+        return self.request(path, "POST", body, **headers)[0]
+
+    def two_guides(self):
+        self.put({KEY: saved(), SWEDEN: sweden()}, guide=False)
+        example = (ROOT / "examples" / "guide.json").read_text(encoding="utf-8")
+        for key in (KEY, SWEDEN):
+            common.write_atomic(self.root / "documents" / "applications" / key / "guide.json", example)
+
+    def paper(self, state, name):
+        found = [p for p in state["papers"] if p["name"] == name]
+        self.assertEqual(len(found), 1, found)  # one paper appears once
+        return found[0]
+
+    def test_one_paper_appears_once_for_every_application_that_needs_it(self):
+        self.two_guides()  # guides never saved through report.py are read too
+        paper = self.paper(self.state(), "Full transcript")
+        self.assertEqual((paper["status"], [n["key"] for n in paper["needed_by"]]), ("todo", sorted([KEY, SWEDEN])))
+        for key in (KEY, SWEDEN):
+            plan_data.sync_guide(self.root, key, plan_data.load_guide(self.root / "documents" / "applications" / key / "guide.json"))
+        self.assertEqual(len(self.paper(self.state(), "Full transcript")["needed_by"]), 2)
+
+    def test_a_paper_can_be_marked_ready_and_back(self):
+        self.two_guides()
+        ident = self.paper(self.state(), "Full transcript")["id"]
+        for status in ("ready", "todo", "ready"):
+            self.assertEqual(self.post("/api/paper", {"id": ident, "status": status}), 200)
+            state = self.state()
+            self.assertEqual(self.paper(state, "Full transcript")["status"], status)
+            self.assertEqual(len(self.paper(state, "Full transcript")["needed_by"]), 2)
+            self.assertEqual([d["status"] for d in state["guides"][KEY]["documents"] if d["name"] == "Full transcript"], [status])
+        for body in ({"id": "no-such", "status": "ready"}, {"id": ident, "status": "lost"}, {"id": [ident], "status": "ready"}, []):
+            self.assertEqual(self.post("/api/paper", body), 400, body)
+        self.assertEqual(self.post("/api/paper", {"id": ident, "status": "ready"}, Origin="https://evil.example"), 403)
+
+    def test_papers_of_a_finished_application_are_not_asked_for(self):
+        self.two_guides()
+        tracker.write_rows(self.root / "data" / "tracker.csv", [self.application(status="rejected")])
+        self.assertEqual([n["key"] for n in self.paper(self.state(), "Full transcript")["needed_by"]], [SWEDEN])
+
+    def test_referees_can_be_added_and_moved_on(self):
+        self.two_guides()
+        self.assertEqual(self.post("/api/referee", {"name": "Referee One", "role": "thesis teacher"}), 200)
+        person = self.state()["referees"][0]
+        self.assertEqual((person["name"], person["role"], person["applications"]), ("Referee One", "thesis teacher", []))
+        for status in ("to_ask", "asked"):
+            self.assertEqual(self.post("/api/referee", {"id": person["id"], "key": KEY, "status": status}), 200)
+        entry = self.state()["referees"][0]["applications"][0]
+        self.assertEqual((entry["key"], entry["status"], entry["since"]), (KEY, "asked", TODAY.isoformat()))
+        self.assertEqual(entry["command"], "/apply 1 reference")
+        for body in ({"name": " "}, {"name": "x" * 200}, {"name": 4}, {"id": "nobody", "key": KEY, "status": "asked"},
+                     {"id": person["id"], "key": "other", "status": "asked"}, {"id": person["id"], "key": KEY, "status": "maybe"},
+                     {"id": person["id"], "key": KEY}, {"id": person["id"]}):
+            self.assertEqual(self.post("/api/referee", body), 400, body)
+        self.assertEqual(self.post("/api/referee", {"name": "Two"}, token=False), 403)
+
+    def test_a_second_person_with_nearly_the_same_name_changes_nothing(self):
+        self.two_guides()
+        self.assertEqual(self.post("/api/referee", {"name": "Dr Invented", "role": "teacher"}), 200)
+        self.assertEqual(self.post("/api/referee", {"name": "Dr. Invented", "role": "employer"}), 400)
+        self.assertEqual([p["role"] for p in self.state()["referees"]], ["teacher"])
+        self.assertEqual(self.post("/api/referee", {"name": "A", "key": [], "status": "to_ask"}), 400)
+
+    def test_the_same_paper_written_two_ways_is_ready_in_both_guides(self):
+        self.two_guides()
+        for key, name in ((KEY, "CV (Europass)"), (SWEDEN, "CV - Europass")):
+            path = self.root / "documents" / "applications" / key / "guide.json"
+            guide = json.loads(path.read_text(encoding="utf-8"))
+            common.write_atomic(path, json.dumps({**guide, "documents": [{"name": name, "how": "", "status": "todo"}]}))
+        self.assertEqual(self.post("/api/paper", {"id": self.state()["papers"][0]["id"], "status": "ready"}), 200)
+        guides = self.state()["guides"]
+        self.assertEqual([guides[k]["documents"][0]["status"] for k in (KEY, SWEDEN)], ["ready", "ready"])
+
+    def test_no_papers_are_asked_for_after_a_missed_final_date(self):
+        self.put({KEY: saved(deadline="2026-11-01", checked="2026-12-30")}, guide=True)
+        self.assertEqual(self.state()["papers"], [])
+
+    def test_a_profile_written_a_little_differently(self):
+        self.put({}, profile=False)
+        common.write_atomic(self.root / "profile" / "profile.md",
+                            "## Goal\n* **Degree wanted**: master\n- **Subjects:** unknown\n- **Start:** Not given yet\n"
+                            "## Tests\n| Test | Score | Date | Until |\n|---|---|---|---|\n| not given | not given | | |\n## Referees\nnot given\n")
+        common.write_atomic(self.root / "data" / "referees.json", '{"referees": {}}')
+        about = self.state()["about"]
+        self.assertEqual((about["goal"], about["tests"]), ([["Degree wanted", "master"]], []))
+        for name in ("subjects", "start", "tests", "referees"):
+            self.assertIn(name, about["missing"])
+        (self.root / "profile" / "profile.md").write_bytes("## Person\n- **Lives in:** Z\u00fcrich\n".encode("cp1252"))
+        self.assertEqual(self.state()["about"], {"unreadable": True})
+
+    def test_every_command_file_is_listed(self):
+        state = self.state()
+        files = sorted(p.stem for p in (ROOT / ".claude" / "commands").glob("*.md"))
+        self.assertEqual(sorted(c["name"] for c in state["commands"]), files)
+        self.assertTrue(all(c["about"] for c in state["commands"]))
+        self.assertEqual(state["commands"][0]["name"], "setup")
+
+    def test_a_new_command_appears_by_itself(self):
+        common.write_atomic(self.root / "commands" / "visa.md", "---\ndescription: Get ready for the visa\n---\n# /visa\n")
+        self.assertEqual(more_screens.commands(self.root / "commands"), [{"name": "visa", "about": "Get ready for the visa"}])
+
+    def test_about_me(self):
+        self.put({}, profile=False)
+        common.write_atomic(self.root / "profile" / "profile.md", PROFILE)
+        about = self.state()["about"]
+        self.assertEqual(about["goal"], [["Degree wanted", "master"], ["Subjects", "computing"], ["Start", "autumn 2027"]])
+        self.assertEqual(about["person"], [["Citizenship", "Bangladesh"]])
+        self.assertEqual(about["studies"][0]["title"], "BSc, Computer Science")
+        self.assertIn(["Grade", "3.45 out of 4.00"], about["studies"][0]["lines"])
+        self.assertEqual((about["tests"], about["money"]), ([], [["Funding needed", "full only"]]))
+        self.assertEqual(about["missing"], ["countries", "lowest_grade", "tests", "referees"])
+        for private in ("invented@example.org", "000", "Invented Student"):
+            self.assertNotIn(private, json.dumps(about))  # not needed on the screen
+        common.write_atomic(self.root / "profile" / "profile.md",
+                            PROFILE.replace("|------|-------|------------|-------------|", "|---|---|---|---|\n| IELTS | 7.0 | 2026-05-01 | 2028-05-01 |"))
+        about = self.state()["about"]
+        self.assertEqual(about["tests"], [["IELTS", "7.0", "2026-05-01", "2028-05-01"]])
+        self.assertNotIn("tests", about["missing"])
+
+
 def tracker_buttons():
     """The statuses the Guide screen has a button for, read from the script."""
     script = (ROOT / "tools" / "web" / "app.js").read_text(encoding="utf-8")
@@ -383,7 +530,8 @@ class Words(unittest.TestCase):
         self.assertEqual(used - set(words), set())
         for family, names in (("status", ("not_started", "closed", "cannot_apply", "unreachable", *tracker.OPEN, *tracker.FINAL)),
                               ("funding", opportunities.FUNDING), ("kind", ("deadline", "saved_deadline", "opens")),
-                              ("col", ("option", "match", "pays", "date", "status")), ("menu", ("today", "options", "guide", "timeline")),
+                              ("col", ("option", "match", "pays", "date", "status")), ("menu", ("today", "options", "guide", "timeline", "papers", "help", "me")),
+                              ("referee", plan_data.REFEREE_STATUS), ("missing", more_screens.MISSING),
                               ("do", tracker_buttons()), ("match", ("met", "fixable", "unclear", "not_met")),
                               ("paper", ("ready", "todo", "optional")), ("fact", ("unverified", "estimate")),
                               ("options", ("all", "not_started", "started", "ended")), ("today", ("quiet_referee", "quiet_application"))):
