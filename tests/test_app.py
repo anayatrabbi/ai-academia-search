@@ -255,6 +255,118 @@ class Screens(Base):
         self.assertEqual((state["rejected"], state["next_option"]), ("State Award", "two"))
 
 
+SWEDEN = "institute_sweden-award_2027"
+
+
+def sweden(**extra):
+    return saved(title="Sweden Award", country="Sweden", deadline="2027-02-24", act_by="2027-01-15", act_by_note="apply for the master's", **extra)
+
+
+class Guide(Base):
+    def guide_file(self, key, **extra):
+        example = json.loads((ROOT / "examples" / "guide.json").read_text(encoding="utf-8"))
+        common.write_atomic(self.root / "documents" / "applications" / key / "guide.json", json.dumps({**example, **extra}))
+
+    def dates(self, state, key):
+        return [(e["date"], e["kind"]) for e in state["events"] if e["key"] == key and e["kind"] != "step"]
+
+    def test_sweden_has_an_early_date_and_a_final_date(self):
+        self.put({SWEDEN: sweden()})
+        self.assertEqual(self.dates(self.state(), SWEDEN), [("2027-01-15", "act_by"), ("2027-02-24", "deadline")])
+
+    def test_the_guide_screen_gets_steps_facts_and_sources(self):
+        self.put({KEY: saved()})
+        guide = self.state()["guides"][KEY]
+        self.assertEqual((len(guide["steps"]), len(guide["sources"]), guide["prepared"], guide["has_page"]), (11, 6, "2026-12-23", True))
+        step = guide["steps"][0]
+        self.assertEqual((step["date"], step["done"], len(step["do"])), ("2026-12-24", False, 4))
+        self.assertEqual(guide["facts"][0]["checked"], "2026-12-23")
+        self.assertIn("Tuition", guide["pays"])
+        self.assertIn("Travel", guide["not_pays"])
+
+    def test_a_strange_guide_cannot_break_the_screen_or_add_a_bad_link(self):
+        self.put({KEY: saved()}, guide=False)
+        self.guide_file(KEY, summary=["x"], facts=[{"label": 3, "value": None, "status": "verified", "source_url": "javascript:alert(1)"}, "x"],
+                        eligibility="no", costs=[1, {"item": float("nan")}], watch_out={"a": 1}, sources=[{"url": "data:text/html,x", "checked": "soon"}],
+                        steps=[{"title": "One", "do": "not a list", "link": "file:///etc/passwd", "finish_by": "mid May"}])
+        state = self.state()
+        self.assertNotIn("damaged", state)
+        text = json.dumps(state["guides"], allow_nan=False)
+        for bad in ("javascript:", "data:text", "file:", "mid May", "soon"):
+            self.assertNotIn(bad, text)
+
+    def test_every_guide_date_is_a_date_from_the_data(self):
+        self.put({KEY: saved(checked="2026-12-30", deadline="2027-02-24")})  # a newer /rank beats the older guide
+        state = self.state()
+        final = [e for e in state["events"] if e["kind"] == "deadline"]
+        self.assertEqual([(e["date"], e["note"]) for e in final], [("2027-02-24", None)])  # the old time of day is not attached
+        self.assertEqual(state["guides"][KEY]["deadline"], "2027-01-15")  # kept, so the screen can warn
+
+    def test_the_note_of_a_deadline_is_on_its_date(self):
+        self.put({KEY: saved(deadline="2027-01-15")})
+        self.assertIn("7 p.m. in Dhaka", [e for e in self.state()["events"] if e["kind"] == "deadline"][0]["note"])
+
+    def test_difficult_dates(self):
+        items = {f"k{n}": saved(title=f"Option {n}", deadline="2027-01-15") for n in range(10)}  # 12 options, ten on one day
+        items["none"] = saved(title="No date", deadline=None)
+        items["long"] = saved(title="Far", deadline="2027-12-20", act_by="2026-12-01", act_by_note="was due")
+        self.put(items, guide=False)
+        state = self.state()
+        self.assertEqual(len(state["options"]), 12)
+        self.assertEqual(len([e for e in state["events"] if e["date"] == "2027-01-15"]), 10)
+        self.assertEqual([e for e in state["events"] if e["key"] == "none"], [])
+        self.assertEqual([(e["date"], e["passed"]) for e in state["events"] if e["key"] == "long"], [("2026-12-01", True), ("2027-12-20", False)])
+
+    def status(self, key, status, **headers):
+        return self.request("/api/status", "POST", {"key": key, "status": status}, **headers)[0]
+
+    def test_a_status_button_saves_to_the_list(self):
+        self.put({SWEDEN: sweden()}, guide=False)
+        path = self.root / "data" / "tracker.csv"
+        self.assertEqual(self.status(SWEDEN, "preparing"), 200)
+        row = tracker.read_rows(path)[0]
+        self.assertEqual((row["title"], row["status"], row["deadline"], row["country"], row["submitted"]),
+                         ("Sweden Award", "preparing", "2027-02-24", "Sweden", ""))
+        self.assertEqual(self.status(SWEDEN, "submitted"), 200)
+        self.assertEqual(tracker.read_rows(path)[0]["submitted"], TODAY.isoformat())
+        self.assertEqual(self.status(SWEDEN, "preparing"), 200)  # pressed by mistake
+        self.assertEqual(tracker.read_rows(path)[0]["submitted"], "")
+        self.assertEqual(len(tracker.read_rows(path)), 1)
+
+    def test_an_unconfirmed_deadline_is_not_copied_into_the_list(self):
+        self.put({SWEDEN: sweden(source_type="blog")}, guide=False)
+        self.assertEqual(self.status(SWEDEN, "preparing"), 200)
+        self.assertEqual(tracker.read_rows(self.root / "data" / "tracker.csv")[0]["deadline"], "")
+
+    def test_a_status_cannot_be_forged(self):
+        self.put({SWEDEN: sweden()}, guide=False)
+        for key, status in (("other", "submitted"), (SWEDEN, "hacked"), (SWEDEN, None), ([SWEDEN], "submitted")):
+            self.assertEqual(self.status(key, status), 400, (key, status))
+        self.assertEqual(self.status(SWEDEN, "submitted", token=False), 403)
+        self.assertEqual(self.status(SWEDEN, "submitted", Origin="https://evil.example"), 403)
+        self.assertFalse((self.root / "data" / "tracker.csv").exists())
+
+    def test_the_calendar_file(self):
+        self.put({SWEDEN: sweden()}, guide=False)
+        status, body, headers = self.request("/api/calendar")
+        self.assertEqual(status, 200)
+        self.assertTrue(headers["Content-Type"].startswith("text/calendar"))
+        for part in (b"BEGIN:VCALENDAR", b"DTSTART;VALUE=DATE:20270115", b"DTSTART;VALUE=DATE:20270224", b"Final deadline - Sweden Award"):
+            self.assertIn(part, body)
+        self.assertEqual(self.request("/api/calendar", token=False)[0], 403)
+        self.assertEqual(self.request("/api/calendar", Host="evil.example")[0], 403)
+        common.write_atomic(self.root / "data" / "opportunities.json", "{broken")
+        self.assertEqual(self.request("/api/calendar")[0], 400)
+
+
+def tracker_buttons():
+    """The statuses the Guide screen has a button for, read from the script."""
+    script = (ROOT / "tools" / "web" / "app.js").read_text(encoding="utf-8")
+    names = re.findall(r'"(\w+)"', re.search(r"const BUTTONS = \[(.*?)\]", script, re.S)[1])
+    assert set(names) <= set(tracker.OPEN + tracker.FINAL), names
+    return names
+
+
 class Words(unittest.TestCase):
     def test_every_text_the_screen_asks_for_is_in_the_language_file(self):
         web = ROOT / "tools" / "web"
@@ -265,7 +377,9 @@ class Words(unittest.TestCase):
         self.assertEqual(used - set(words), set())
         for family, names in (("status", ("not_started", "closed", "cannot_apply", "unreachable", *tracker.OPEN, *tracker.FINAL)),
                               ("funding", opportunities.FUNDING), ("kind", ("deadline", "saved_deadline", "opens")),
-                              ("col", ("option", "match", "pays", "date", "status")), ("menu", ("today", "options")),
+                              ("col", ("option", "match", "pays", "date", "status")), ("menu", ("today", "options", "guide", "timeline")),
+                              ("do", tracker_buttons()), ("match", ("met", "fixable", "unclear", "not_met")),
+                              ("paper", ("ready", "todo", "optional")), ("fact", ("unverified", "estimate")),
                               ("options", ("all", "not_started", "started", "ended")), ("today", ("quiet_referee", "quiet_application"))):
             for name in names:
                 self.assertIn(f"{family}.{name}", words)

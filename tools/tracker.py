@@ -51,31 +51,43 @@ def cmd_set(args):
 
 
 def set_row(args):
-    rows = read_rows(args.tracker)
-    row = next((r for r in rows if r["key"] == args.key), None)
-    created = row is None
-    if created:
-        if not (args.title and args.status):
-            raise UserError("a new application needs --title and --status")
-        row = dict.fromkeys(FIELDS, "")
-        row["key"] = args.key
-        rows.append(row)
-    for name in ("deadline", "submitted"):
-        if getattr(args, name) and not parse_day(getattr(args, name)):
-            raise UserError(f"--{name} must be YYYY-MM-DD")
-    for name in ("title", "provider", "country", "status", "deadline", "submitted", "url", "folder"):
-        if getattr(args, name):
-            row[name] = safe(getattr(args, name))
-    if row["status"] == "submitted" and not row["submitted"]:
-        row["submitted"] = args.today.isoformat()
-    if args.status or args.news:
-        row["last_news"] = args.today.isoformat()
-    if args.note:
-        entry = f"{args.today.isoformat()}: {' '.join(args.note.split())}"
-        row["notes"] = f"{row['notes']} | {entry}" if row["notes"] else entry
-    write_rows(args.tracker, rows)
+    fields = {name: getattr(args, name) for name in ("status", "title", "provider", "country", "deadline", "submitted", "url", "folder")}
+    created, row = update(args.tracker, args.key, args.today, news=args.news, note=args.note, **fields)
     print(json.dumps({"created": created, **row}, ensure_ascii=False, indent=2))
     return 0
+
+
+def update(path, key, today, news=False, note=None, unsend=False, **fields):
+    """Add or change one application: (was it new, the saved row). The caller holds the lock.
+
+    unsend: a status set back to "preparing" also removes the day it was sent.
+    """
+    rows = read_rows(path)
+    row = next((r for r in rows if r["key"] == key), None)
+    created = row is None
+    if created:
+        if not (fields.get("title") and fields.get("status")):
+            raise UserError("a new application needs --title and --status")
+        row = dict.fromkeys(FIELDS, "")
+        row["key"] = key
+        rows.append(row)
+    for name in ("deadline", "submitted"):
+        if fields.get(name) and not parse_day(fields[name]):
+            raise UserError(f"--{name} must be YYYY-MM-DD")
+    for name, value in fields.items():
+        if value:
+            row[name] = safe(value)
+    if unsend and row["status"] == "preparing":
+        row["submitted"] = ""
+    if row["status"] == "submitted" and not row["submitted"]:
+        row["submitted"] = today.isoformat()
+    if fields.get("status") or news:
+        row["last_news"] = today.isoformat()
+    if note:
+        entry = f"{today.isoformat()}: {' '.join(note.split())}"
+        row["notes"] = f"{row['notes']} | {entry}" if row["notes"] else entry
+    write_rows(path, rows)
+    return created, row
 
 
 def describe(row, today):

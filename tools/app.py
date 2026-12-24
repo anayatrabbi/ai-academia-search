@@ -18,7 +18,10 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from common import ROOT, UserError, is_web_url, parse_day, read_json, run
+import ics_file
+import tracker
+from common import ROOT, UserError, is_web_url, locked, parse_day, read_json, run
+from guide_view import guide_view
 from opportunities import load, next_due
 from plan_data import guide_steps, read_store, tick, tick_early
 from timeline import read_guides, ruled_out, timeline, today_view
@@ -110,7 +113,7 @@ def options(root, today, guides):
                     "early": early, "date_note": note,
                     "checked": checked if parse_day(checked) else None,
                     "url": url if is_web_url(url) else None, "status": status, "why_not": failed[0] if failed else None,
-                    "has_guide": key in guides and (root / "documents" / "applications" / key / "guide.html").is_file(),
+                    "has_guide": key in guides,
                     # Only our own words and numbers are copied: even a key is made from a web page's words.
                     "command": f"/guide {number}" if number else "/rank"})
     order = {"cannot_apply": 2, "closed": 3}
@@ -141,6 +144,45 @@ def steps_to_show(root, guides, rows):
     return sorted(out, key=lambda s: s["date"] or "9999")
 
 
+def dated_events(root, today, guides):
+    """The timeline for the screen. A time of day is attached only to the date it was written for."""
+    items = load(root / "data" / "opportunities.json")["items"]
+    out = []
+    for event in timeline(root, today)["events"]:
+        item, guide, note = items.get(event["key"], {}), guides.get(event["key"], {}), None
+        if event["kind"] == "deadline":
+            due = parse_day(event["date"])
+            note = item.get("deadline_note") if parse_day(item.get("deadline")) == due else None
+            if not note and parse_day(guide.get("deadline")) == due:
+                note = guide.get("deadline_note")
+        event.pop("url")
+        out.append({**event, "note": note if isinstance(note, str) else None})
+    return out
+
+
+def set_status(root, today, key, status):
+    """A status button on the Guide screen. Saved by the same code the AI uses."""
+    if not isinstance(key, str) or status not in tracker.OPEN + tracker.FINAL:
+        raise UserError("no such option or status")
+    path = root / "data" / "tracker.csv"
+    with locked(path):
+        item = load(root / "data" / "opportunities.json")["items"].get(key, {})
+        guide = read_guides(root)[0].get(key)
+        old = next((r for r in tracker.read_rows(path) if r["key"] == key), None)
+        if not (item or guide or old):
+            raise UserError("no such option")
+        fields = {"status": status}
+        if not old:
+            guide = guide or {}
+            final = next((e for e in timeline(root, today)["events"] if e["key"] == key and e["kind"] == "deadline"), None)
+            text = lambda name: next((v for v in (item.get(name), guide.get(name)) if isinstance(v, str) and v), None)
+            fields.update(title=text("title") or key, provider=text("provider"), country=text("country"),
+                          url=item.get("url") if is_web_url(item.get("url")) else None,
+                          deadline=final["date"] if final and final["confirmed"] else None,  # never an unconfirmed date
+                          folder=f"documents/applications/{key}" if guide else None)
+        tracker.update(path, key, today, unsend=True, **fields)
+
+
 def build_state(root, today):
     base = {"date": today.isoformat(), "version": version(root, today), "goal": goal(root),
             "words": read_json(Path(__file__).resolve().parent / "words.json")["words"]}
@@ -150,7 +192,9 @@ def build_state(root, today):
         view = today_view(root, today)
         view["steps"] = steps_to_show(root, guides, rows)
         ticked = early_done(root, today)
-        json.dumps([found, view], allow_nan=False)  # a browser cannot read NaN
+        events = dated_events(root, today, guides)
+        shown = {key: guide_view(root, key, guide) for key, guide in guides.items()}
+        json.dumps([found, view, events, shown], allow_nan=False)  # a browser cannot read NaN
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing
         print(f"damaged data: {exc!r}", file=sys.stderr)
         where = re.search(r"(opportunities\.json|tracker\.csv|progress\.json|papers\.json|referees\.json)", str(exc))
@@ -158,7 +202,7 @@ def build_state(root, today):
     rejected = [r for r in rows.values() if r["status"] == "rejected" and parse_day(r["last_news"])
                 and (today - parse_day(r["last_news"])).days <= 14]
     open_option = next((o["key"] for o in found if o["status"] == "not_started" and (o["days_left"] is None or o["days_left"] >= 0)), None)
-    return {**base, "first_start": not (root / "profile" / "profile.md").is_file() and not found, "options": found, "today": view, "early_done": ticked,
+    return {**base, "first_start": not (root / "profile" / "profile.md").is_file() and not found, "options": found, "today": view, "early_done": ticked, "events": events, "guides": shown,
             "rejected": rejected[-1]["title"] if rejected else None, "next_option": open_option}
 
 
@@ -200,13 +244,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in FILES:
             name, kind = FILES[self.path]
             return self.send(200, (WEB / name).read_bytes(), kind)
-        if self.path not in ("/api/state", "/api/version"):
+        if self.path not in ("/api/state", "/api/version", "/api/calendar"):
             return self.send(404, {"error": "not found"})
         if not self.secret():
             return self.send(403, {"error": "forbidden"})
         root, today = self.server.root, self.server.today or date.today()
         if self.path == "/api/version":
             return self.send(200, {"version": version(root, today)})
+        if self.path == "/api/calendar":
+            try:
+                text = ics_file.render(timeline(root, today)["events"], today)
+                return self.send(200, text.encode("utf-8", "replace"), "text/calendar")
+            except Exception as exc:  # damaged data: the screen says so
+                print(f"no calendar: {exc!r}", file=sys.stderr)
+                return self.send(400, {"error": "no calendar"})
         return self.send(200, build_state(root, today))
 
     def do_POST(self):
@@ -219,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.ours() or not (starting or self.secret()) or (origin is not None and origin != f"http://{self.headers.get('Host')}")
                 or self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none")):
             return self.send(403, {"error": "forbidden"})
-        if self.path not in ("/api/start", "/api/tick", "/api/early", "/api/open"):
+        if self.path not in ("/api/start", "/api/tick", "/api/early", "/api/open", "/api/status"):
             return self.send(404, {"error": "not found"})
         if length > MAX_BODY:
             return self.send(413, {"error": "too large"})
@@ -237,6 +288,11 @@ class Handler(BaseHTTPRequestHandler):
                         or not isinstance(data.get("done"), bool):
                     raise UserError("no such early date")
                 tick_early(self.server.root, key, day, data["done"])
+                return self.send(200, {"ok": True})
+            if self.path == "/api/status":
+                if not isinstance(data, dict):
+                    raise UserError("key and status are needed")
+                set_status(self.server.root, self.server.today or date.today(), data.get("key"), data.get("status"))
                 return self.send(200, {"ok": True})
             guides = read_guides(self.server.root)[0]
             key = data.get("key") if isinstance(data, dict) else None

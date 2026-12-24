@@ -54,7 +54,8 @@ You can also just write normally: "Which scholarships in Japan can I still apply
 
 ## See it on a screen
 
-Double-click `start.bat` (Windows) or `start.command` (Mac). Your browser opens with what to do today and your options.
+Double-click `start.bat` (Windows) or `start.command` (Mac). Your browser opens with what to do today, your options, each guide
+and a timeline of every date. You can tick steps, record your status and save the dates to your calendar.
 It runs only on your computer. Keep the small window open while you use it. If you close the browser tab, close that window too
 and start again: the address works only once.
 
