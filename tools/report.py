@@ -19,7 +19,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from common import CLOSING_SOON_DAYS, ROOT, STATE, TRACKER, UserError, is_web_url, parse_day, read_json, run, write_atomic
+from common import CLOSING_SOON_DAYS, ROOT, STATE, TRACKER, UserError, is_web_url, parse_day, read_json, run, refuse_kept, write_atomic
 from opportunities import load, view
 from plan_data import load_guide, sync_guide
 from tracker import OPEN, describe, read_rows
@@ -408,6 +408,7 @@ def find_browser():
 
 def make_pdf(source, target):
     """Print with Edge or Chrome. Returns the page count, or None if no PDF came out."""
+    refuse_kept(target)
     browser = find_browser()
     if not browser:
         return None
@@ -441,6 +442,7 @@ def cmd_doc(args):
     body = markdown(raw)
     words = len(html.unescape(re.sub(r"<[^>]+>", " ", body)).split())
     target, pdf = source.with_suffix(".html"), source.with_suffix(".pdf")
+    refuse_kept(pdf)
     write_atomic(target, f'<!doctype html><html lang="{e(args.lang)}"><head><meta charset="utf-8"><title>{e(source.stem)}</title>'
                          f"<style>{DOC_CSS}</style></head><body>{body}</body></html>")
     pages = make_pdf(target, pdf)

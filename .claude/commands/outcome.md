@@ -12,6 +12,9 @@ Input `$ARGUMENTS`: a name and what happened, or nothing to see the list.
    If they finished a step or a paper, or a referee moved on, record it too:
    `python tools/plan_data.py show --key <key>` lists them, then `tick --key <key> --step <id>`, `paper --name "..." --status ready`
    or `referee --name "..." --key <key> --status <to_ask|asked|agreed|sent|declined>`.
+   **Submitted:** ask which files they sent, exactly as sent. They must be in `documents/applications/<key>/`; if not, ask them to
+   copy them there. Then `python tools/tracker.py sent --key <key> --file "<file>" --file "<file>"`. This copy is never changed.
+   **Feedback from them:** `python tools/tracker.py record --key <key> --feedback "<their words, short>"`.
 3. Say what to do now, as short steps (`python tools/plan_data.py today` shows missed dates and who has not answered):
    - **submitted**: save the confirmation and copies of all files; when results are expected; what else is due (references, nomination, second application).
    - **interview**: offer /interview.
@@ -20,5 +23,8 @@ Input `$ARGUMENTS`: a name and what happened, or nothing to see the list.
    - **waitlisted**: what to send, if the rules allow it, and a plan B from the shortlist.
    - **rejected**: be kind and short. Write down any feedback. Name one thing to improve and the next open option. Do not guess the reason.
 4. **Quiet applications**: if the official result date has passed by 14 days or more, offer to draft one short polite email. Before that date, do not.
-   Never send it yourself.
-5. If three or more results are recorded (`list --all`), point out a pattern only if there really is one, and suggest a change to the search or profile.
+   Never send it yourself. Save the draft in the application folder, then
+   `python tools/tracker.py record --key <key> --followup "<draft file>"`. It refuses a third draft: do not write more.
+5. **A lesson** (something to do differently next time) goes into the profile only after a clear yes: show the one line you want to
+   add under "Facts confirmed later", and wait.
+6. If three or more results are recorded (`list --all`), point out a pattern only if there really is one, and suggest a change to the search or profile.
