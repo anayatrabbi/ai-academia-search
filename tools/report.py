@@ -19,6 +19,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+import check_pdf
 from common import CLOSING_SOON_DAYS, ROOT, STATE, TRACKER, UserError, is_web_url, parse_day, read_json, run, refuse_kept, write_atomic
 from opportunities import load, view
 from plan_data import load_guide, sync_guide
@@ -456,7 +457,21 @@ def cmd_doc(args):
         problems.append(f"{pages} pages, limit is {args.max_pages}")
     for p in problems:
         print(f"TOO LONG: {p}")
-    return 1 if problems else 0
+    return 1 if check_made_pdf(pdf if pages else None, source.stem, args) or problems else 0
+
+
+def check_made_pdf(pdf, name, args):
+    """Say what is wrong with the PDF just made, and what was not checked. True when something must be fixed."""
+    if not pdf:
+        print("Not checked: the PDF itself, because none was made.")
+        return False
+    try:
+        results = check_pdf.check(pdf, args.max_pages, args.max_mb, contact=name.lower().startswith("cv"))
+    except UserError as exc:
+        print(f"Not checked: {exc}")
+        return False
+    print("\n".join(check_pdf.report_lines(results)))
+    return any(state == "problem" for _, state, _ in results)
 
 
 def finish(path, content):
@@ -500,6 +515,7 @@ def main(argv=None):
     p.add_argument("--in", dest="infile", type=Path, required=True)
     p.add_argument("--max-words", type=int)
     p.add_argument("--max-pages", type=int)
+    p.add_argument("--max-mb", type=float, default=check_pdf.DEFAULT_MB, help="the upload limit of the programme")
     p.add_argument("--lang", default="en")
     p.set_defaults(func=cmd_doc)
     args = parser.parse_args(argv)
