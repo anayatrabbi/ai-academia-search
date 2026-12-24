@@ -512,6 +512,29 @@ class Rest(Base):
         self.assertNotIn("tests", about["missing"])
 
 
+class Robust(Base):
+    """Damaged or hand-edited files get an answer, not a dropped connection."""
+
+    def test_a_damaged_item_still_gets_an_answer_to_a_change(self):
+        common.write_atomic(self.root / "data" / "opportunities.json", '{"items": {"k1": "oops"}, "last_ranking": []}')
+        for path, body in (("/api/status", {"key": "k1", "status": "preparing"}), ("/api/early", {"key": "k1", "date": "2027-01-01", "done": True})):
+            self.assertEqual(self.request(path, "POST", body)[0], 400, path)
+
+    def test_a_list_row_with_too_few_or_too_many_parts_is_damaged(self):
+        path = self.root / "data" / "tracker.csv"
+        for line in ("k1,My app", ",".join("x" * (len(tracker.FIELDS) + 1))):
+            common.write_atomic(path, ",".join(tracker.FIELDS) + "\n" + line + "\n")
+            self.assertEqual(self.state().get("damaged"), "tracker.csv", line)
+
+    def test_a_referee_is_changed_by_id_not_by_name(self):
+        self.put({KEY: saved()})
+        common.write_atomic(self.root / "data" / "referees.json",
+                            '{"referees": {"short": {"name": "A much longer name", "role": "", "applications": {}}}}')
+        self.assertEqual(self.request("/api/referee", "POST", {"id": "short", "key": KEY, "status": "asked"})[0], 200)
+        people = self.state()["referees"]
+        self.assertEqual([(p["id"], len(p["applications"])) for p in people], [("short", 1)])
+
+
 def tracker_buttons():
     """The statuses the Guide screen has a button for, read from the script."""
     script = (ROOT / "tools" / "web" / "app.js").read_text(encoding="utf-8")

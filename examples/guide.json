@@ -27,7 +27,7 @@
   "steps": [
     {"title": "Ask the Dhaka office how to be nominated",
      "why": "Hungary only looks at people their own government nominates. A perfect online form is not enough.",
-     "do": ["Open the ministry's scholarship list and look for a notice with the word Hungary or হাঙ্গেরি.", "If there is none, email ds_stp@moedu.gov.bd. Copy the questions from the section \"Questions you can send\" below.", "Check the list again every two days until the notice appears.", "When it appears, write down its deadline and the papers it asks for."],
+     "do": ["Open the ministry's scholarship list and look for a notice with the word Hungary or হাঙ্গেরি.", "If there is none, email ds_stp@moedu.gov.bd. Copy the questions from the section \"Questions to ask before you apply\" below.", "Check the list again every two days until the notice appears.", "When it appears, write down its deadline and the papers it asks for."],
      "cost": "Free", "takes": "30 minutes, then 5 minutes every two days", "link": "https://shed.gov.bd/pages/moedu-scholarships", "finish_by": "2026-12-24",
      "warning": "The Dhaka deadline can be earlier than 15 January. If it is, use that date for every step below.",
      "done_when": "Your email is sent and you have a reminder to check the page every two days."},

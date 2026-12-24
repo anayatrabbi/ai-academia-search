@@ -195,14 +195,14 @@ def cmd_paper(args):
     return 0
 
 
-def set_referee(root, name, today, role=None, key=None, status=None):
+def set_referee(root, name, today, role=None, key=None, status=None, ident=None):
     if bool(key) != bool(status):
         raise UserError("--key and --status go together")
     if not norm(name):
         raise UserError("--name is empty")
     with locked(store_path(root, "referees")):
         referees = read_store(root, "referees")
-        person = referees.setdefault(slugify(name), {"name": name, "role": "", "applications": {}})
+        person = referees.setdefault(ident or slugify(name), {"name": name, "role": "", "applications": {}})
         if role:
             person["role"] = role
         if key:
