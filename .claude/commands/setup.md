@@ -14,10 +14,12 @@ change and get a yes (section 5), skip the rest, and say: "Type /rank --all to c
 - If `profile/setup-draft.md` exists, the student stopped before. Read it, say what is already answered and what is left, and ask:
   continue, or start again? Do not ask answered questions twice.
 - Read `profile/profile.md` if it exists.
-- Look for files in `documents/`: `transcripts/`, `certificates/`, `cv/`, `test-scores/`, `other/`. Not `applications/` or `saved-pages/`.
-- Say: "I will ask about your goal, studies, tests, experience and money. Your answers stay in this folder on your computer,
-  and are sent to the AI model you are using so it can help. You can say 'skip', 'I don't know' or 'stop'."
-- Offer two ways: read the files already in `documents/`, or answer questions.
+- Say, **before opening any of their files**: "I will ask about your goal, studies, tests, experience and money. Your answers stay in
+  this folder on your computer. What you type and the files I read are sent to the AI model you are using so it can help.
+  You can say 'skip', 'I don't know' or 'stop'."
+- See which files are in `documents/`: `transcripts/`, `certificates/`, `cv/`, `test-scores/`, `other/`. Not `applications/` or
+  `saved-pages/`, and not `README.md` or `.gitkeep`.
+- Offer two ways: read those files, or answer questions. Already asked you to read them: go on.
 
 ## 2. Show what was read
 When you read files, first show a table with one row for **every** file found, also the ones you could not use:
