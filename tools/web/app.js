@@ -4,12 +4,16 @@ const $ = (id) => document.getElementById(id);
 let words = {}, state = null, timer = 0;
 const filter = { text: "", show: "all" };
 
-// The secret arrives after the # once, then stays only in this tab.
+// A code arrives after the # once. It is traded for the secret, which stays only in this tab.
 let token = sessionStorage.getItem("key") || "";
-if (location.hash.startsWith("#key=")) {
-  token = location.hash.slice(5);
+const code = location.hash.startsWith("#key=") ? location.hash.slice(5) : "";
+if (code) history.replaceState(null, "", "#today");
+
+async function start() {
+  const response = await fetch("/api/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+  if (!response.ok) return; // used already: this tab may still hold the secret
+  token = (await response.json()).token;
   sessionStorage.setItem("key", token);
-  history.replaceState(null, "", "#today");
 }
 
 const t = (name, values = {}) => (words[name] || name).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
@@ -67,14 +71,24 @@ async function api(path, body) {
   return response.json();
 }
 
-async function setTick(step, done) {
+async function save(path, body) {
   try {
-    await api("/api/tick", { key: step.key, step: step.step, done });
+    await api(path, body);
     say(t("tick.saved"));
   } catch {
     say(t("error.save"));
   }
   await load();
+}
+
+const setTick = (step, done) => save("/api/tick", { key: step.key, step: step.step, done });
+const setEarly = (e, done) => save("/api/early", { key: e.key, date: e.date, done });
+
+function earlyRow(e, done) {
+  const box = el("input", { type: "checkbox", "data-focus": `early ${e.key}`, onchange: (ev) => setEarly(e, ev.target.checked) });
+  box.checked = done;
+  return el("label", { class: "tick" }, box, el("span", {}, el("b", {}, e.what || t("options.early")), el("br"),
+    el("span", { class: "soft small" }, `${e.title}. ${nice(e.date)}`)));
 }
 
 function tickRow(step) {
@@ -119,6 +133,8 @@ function soonRow(e) {
   const note = e.kind === "deadline" && option && !option.early && option.date === e.date ? option.date_note : null;
   return el("p", {}, el("b", {}, nice(e.date)), `, ${daysLeft(e.days_left)}. ${e.title}: ${eventText(e)}. `,
     e.kind === "act_by" ? term("early date", t("options.early")) : note,
+    e.kind === "act_by" ? el("button", { type: "button", class: "btn quiet", "data-focus": `early ${e.key}`, onclick: () => setEarly(e, true) },
+      t("today.done_next")) : null,
     e.confirmed ? null : el("span", { class: "warn" }, ` ${t("options.unconfirmed")}.`));
 }
 
@@ -130,7 +146,8 @@ function missedRows() {
     el("p", { class: "warn" }, t("today.missed_item", { date: nice(m.date), what: eventText(m), title: m.title })),
     el("p", {}, t(lost.has(m.key) ? "today.missed_final" : "today.missed_still")),
     lost.has(m.key) ? el("p", {}, t("today.missed_sent") + " ", copy("/outcome", t("today.quiet_copy"), true)) : null,
-    m.step && !lost.has(m.key) ? tickRow(state.today.steps.find((s) => s.key === m.key && s.step === m.step)) : null));
+    m.step && !lost.has(m.key) ? tickRow(state.today.steps.find((s) => s.key === m.key && s.step === m.step)) : null,
+    m.kind === "act_by" && !lost.has(m.key) ? earlyRow(m, false) : null));
   const option = lost.size && state.options.find((o) => o.key === state.next_option);
   if (option) rows.push(el("p", {}, t("today.next_option", { title: option.title })));
   return rows;
@@ -159,7 +176,9 @@ function todayScreen() {
   if (now.quiet.length) out.push(el("h2", {}, t("today.quiet")), card(...now.quiet.map((q) => el("p", {},
     t("today.quiet_" + q.kind, { who: q.who, days: q.days }) + " ", copy("/outcome", t("today.quiet_copy"), true)))));
   const done = now.steps.filter((s) => s.done && !week.includes(s));
-  if (done.length) out.push(el("details", { "data-focus": "finished" }, el("summary", {}, t("today.done", { count: done.length })), ...done.map(tickRow)));
+  const early = state.early_done;
+  if (done.length || early.length) out.push(el("details", { "data-focus": "finished" },
+    el("summary", {}, t("today.done", { count: done.length + early.length })), ...done.map(tickRow), ...early.map((e) => earlyRow(e, true))));
   if (now.problems.length) out.push(card(el("p", { class: "warn" }, t("problems"))));
   return out;
 }
@@ -265,6 +284,7 @@ addEventListener("hashchange", () => {
 
 (async () => {
   words = await (await fetch("/en.json")).json();
+  if (code) await start().catch(() => {});
   await load();
   timer = setTimeout(watch, 3000);
 })();

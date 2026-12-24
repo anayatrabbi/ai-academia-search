@@ -55,7 +55,8 @@ You can also just write normally: "Which scholarships in Japan can I still apply
 ## See it on a screen
 
 Double-click `start.bat` (Windows) or `start.command` (Mac). Your browser opens with what to do today and your options.
-It runs only on your computer. Keep the small window open while you use it.
+It runs only on your computer. Keep the small window open while you use it. If you close the browser tab, close that window too
+and start again: the address works only once.
 
 ## Why you can check its answers
 
