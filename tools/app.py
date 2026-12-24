@@ -21,7 +21,7 @@ from pathlib import Path
 import ics_file
 import more_screens
 import tracker
-from common import ROOT, UserError, is_web_url, locked, parse_day, read_json, run
+from common import ROOT, UserError, is_web_url, locked, parse_day, read_json, run, slugify
 from guide_view import guide_view
 from opportunities import load, next_due
 from plan_data import REFEREE_STATUS, PAPER_STATUS, guide_steps, read_store, set_paper, set_referee, sync_guide, tick, tick_early
@@ -212,12 +212,15 @@ def referee_change(root, today, data):
         if ident is None:
             if not short(name) or (role and not short(role)):
                 raise UserError("a name of at most 120 letters is needed")
+            if slugify(name.strip()) in read_store(root, "referees"):
+                raise UserError("a person with this name is already listed")  # never write over them
         else:
             person = read_store(root, "referees").get(ident) if isinstance(ident, str) else None
             if not person or not isinstance(key, str) or status not in REFEREE_STATUS or key not in known_keys(root):
                 raise UserError("no such referee, application or status")
             name, role = person["name"], None
-        if (key is None) != (status is None) or (key is not None and (key not in known_keys(root) or status not in REFEREE_STATUS)):
+        if (key is None) != (status is None) or (key is not None and
+                                                 (not isinstance(key, str) or key not in known_keys(root) or status not in REFEREE_STATUS)):
             raise UserError("an application and a status go together")
         set_referee(root, name.strip(), today, role and role.strip(), key, status)
 
@@ -234,7 +237,12 @@ def build_state(root, today):
         events = [{k: v for k, v in e.items() if k != "url"} for e in dated_events(root, today, guides)]
         shown = {key: guide_view(root, key, guide) for key, guide in guides.items()}
         by_key = {o["key"]: o for o in found}
-        rest = {"papers": more_screens.shown_papers(root, guides, rows, by_key), "referees": more_screens.referees(root, by_key),
+        finals = {}
+        for event in events:
+            if event["kind"] in ("deadline", "saved_deadline"):
+                finals.setdefault(event["key"], []).append(event["passed"])
+        late = {k for k, passed in finals.items() if all(passed) and rows.get(k, {}).get("status", "preparing") == "preparing"}
+        rest = {"papers": more_screens.shown_papers(root, guides, rows, by_key, late), "referees": more_screens.referees(root, by_key),
                 "about": more_screens.about(root)}
         json.dumps([found, view, events, shown, rest], allow_nan=False)  # a browser cannot read NaN
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing

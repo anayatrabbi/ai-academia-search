@@ -76,13 +76,16 @@ async function api(path, body) {
 }
 
 async function save(path, body) {
+  let saved = true;
   try {
     await api(path, body);
     say(t("tick.saved"));
   } catch {
+    saved = false;
     say(t("error.save"));
   }
   await load();
+  return saved;
 }
 
 const setTick = (step, done) => save("/api/tick", { key: step.key, step: step.step, done });
@@ -494,11 +497,14 @@ function timelineScreen() {
 
 // Papers and people
 
+// Nothing is saved until the button is pressed: arrow keys change a list while it is only being read.
 const picker = (label, value, choices, change, focus) => {
-  const select = el("select", { "data-focus": focus, "aria-label": label, onchange: (ev) => change(ev.target.value) },
+  const button = el("button", { type: "button", class: "btn quiet", "data-focus": "save " + focus, disabled: true,
+    "aria-label": `${t("save")}: ${label}`, onclick: () => change(select.value) }, t("save"));
+  const select = el("select", { "data-focus": focus, "aria-label": label, onchange: () => { button.disabled = select.value === value; } },
     ...choices.map(([v, text]) => el("option", { value: v }, text)));
   select.value = value;
-  return select;
+  return el("span", { class: "pick" }, select, button);
 };
 
 function papersScreen() {
@@ -509,18 +515,20 @@ function papersScreen() {
     cell(t("col.needed"), p.needed_by.map((n) => n.title + (n.optional ? ` (${t("paper.optional")})` : "")).join(", ") || t("papers.nobody")),
     cell(t("col.status"), picker(`${t("col.status")}: ${p.name}`, p.status, ["todo", "ready"].map((s) => [s, t("paper." + s)]),
       (status) => save("/api/paper", { id: p.id, status }), "paper " + p.id))));
-  const applications = state.options.filter((o) => !ended(o) && (o.status !== "not_started" || state.guides[o.key]));
+  const applications = state.options.filter((o) => !ended(o) && !tooLate(o.key) && (o.status !== "not_started" || state.guides[o.key]));
   const statuses = ["to_ask", "asked", "agreed", "sent", "declined"].map((s) => [s, t("referee." + s)]);
   const person = (r) => {
     const free = applications.filter((o) => !r.applications.some((a) => a.key === o.key));
+    const over = (key) => ended({ status: statusOf(key) }) || tooLate(key);
     return card(el("h3", {}, r.name), r.role ? el("p", { class: "soft small" }, r.role) : null,
       ...r.applications.map((a) => el("div", { class: "entry" },
         el("p", {}, el("b", {}, a.title), a.since ? el("span", { class: "soft small" }, `. ${t("papers.since", { date: nice(a.since) })}`) : null),
         picker(`${r.name}, ${a.title}`, a.status, statuses, (status) => save("/api/referee", { id: r.id, key: a.key, status }), `referee ${r.id} ${a.key}`),
-        ["to_ask", "asked", "agreed"].includes(a.status)
+        over(a.key) ? el("p", { class: "soft small" }, t("papers.finished"))
+          : ["to_ask", "asked", "agreed"].includes(a.status)
           ? el("p", {}, copy(a.command, t(a.status === "to_ask" ? "papers.ask" : "papers.remind"), true)) : null)),
       free.length ? el("label", { class: "field" }, t("papers.link"), picker(t("papers.link"), "", [["", t("papers.choose")], ...free.map((o) => [o.key, o.title])],
-        (key) => key && save("/api/referee", { id: r.id, key, status: "to_ask" }), "link " + r.id)) : null);
+        (key) => save("/api/referee", { id: r.id, key, status: "to_ask" }), "link " + r.id)) : null);
   };
   const name = el("input", { type: "text", maxlength: 120, required: true, "data-focus": "new name" });
   const role = el("input", { type: "text", maxlength: 120, "data-focus": "new role" });
@@ -531,9 +539,14 @@ function papersScreen() {
   const form = el("form", { class: "filters", onsubmit: async (ev) => {
     ev.preventDefault();
     if (!draft.name.trim()) return;
+    const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+    if (state.referees.some((r) => plain(r.name) === plain(draft.name))) { say(t("papers.exists")); return; }
     const body = { name: draft.name, role: draft.role };
     draft.name = draft.role = "";
-    await save("/api/referee", body);
+    if (!await save("/api/referee", body)) {
+      Object.assign(draft, body); // keep what was typed
+      render();
+    }
   } }, el("label", {}, t("papers.name"), name), el("label", {}, t("papers.role"), role),
     el("button", { type: "submit", class: "btn", "data-focus": "add referee" }, t("papers.add")));
   return [el("h1", {}, t("papers.title")), el("p", { class: "soft" }, t("papers.intro")),
@@ -575,6 +588,7 @@ const FIX = { degree: "goal", subjects: "goal", countries: "countries", start: "
 function meScreen() {
   const about = state.about;
   if (!about) return emptyScreen("first");
+  if (about.unreadable) return [el("h1", {}, t("menu.me")), card(el("p", { class: "warn" }, t("me.unreadable")), copy("/setup", t("first.button")))];
   const part = (name, content, command) => [el("h2", {}, t(name)),
     card(...(content.length ? content : [el("p", { class: "soft" }, t("me.nothing"))]), el("p", {}, copy(command, t("me.change", { command }), true)))];
   const pairs = (list) => list.map(([label, value]) => el("p", {}, el("b", {}, label + ". "), value));
@@ -595,7 +609,7 @@ function meScreen() {
 function explain(main) {
   if (current() === "help") return; // every meaning is written out there
   const guide = current() === "guide" && state.guides[chosenKey()];
-  const meanings = new Map([...(guide ? guide.glossary : []), ...state.words].filter((w) => w.term).map((w) => [w.term.toLowerCase(), w]));
+  const meanings = new Map([...state.words, ...(guide ? guide.glossary : [])].filter((w) => w.term).map((w) => [w.term.toLowerCase(), w]));
   if (!meanings.size) return;
   const escaped = [...meanings.keys()].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join("|")})(s?)(?![\\p{L}\\p{N}])`, "iu");

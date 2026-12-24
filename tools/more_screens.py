@@ -42,14 +42,14 @@ def papers(root, guides):
     return list(out.values())
 
 
-def shown_papers(root, guides, rows, options):
-    """Without applications that are finished or ruled out: nothing is needed for those."""
+def shown_papers(root, guides, rows, options, late):
+    """Without applications that are finished, ruled out or too late: nothing is needed for those."""
     out = []
     for paper in papers(root, guides):
         needed = []
         for key, need in sorted(paper["needed_by"].items()):
             status = options.get(key, {}).get("status")
-            if status in ("closed", "cannot_apply") or (key in rows and rows[key]["status"] not in OPEN):
+            if key in late or status in ("closed", "cannot_apply") or (key in rows and rows[key]["status"] not in OPEN):
                 continue
             needed.append({"key": key, "title": options.get(key, {}).get("title") or (guides.get(key) or {}).get("title") or key,
                            "how": need.get("how") if isinstance(need.get("how"), str) else "", "optional": bool(need.get("optional"))})
@@ -83,19 +83,21 @@ MONEY = ("Funding needed", "Can pay before arrival")
 
 
 def given(value):
-    return bool(value) and value.casefold().rstrip(".") != "not given"
+    return bool(value) and value.casefold().rstrip(".") not in ("not given", "not given yet", "unknown")
 
 
 def fields(text, wanted=None):
-    found = [[name.strip(), value.strip()[:300]] for name, value in re.findall(r"^- \*\*(.+?):\*\*[ \t]*(.*)$", text, re.M)]
+    found = [[name.strip(), value.strip()[:300]] for name, value in re.findall(r"^[-*] \*\*([^*\n]+?)(?::\*\*|\*\*:)[ \t]*(.*)$", text, re.M)]
     return [[n, v] for n, v in found if given(v) and (wanted is None or n in wanted)]
 
 
 def about(root):
     try:
         text = (root / "profile" / "profile.md").read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
+    except FileNotFoundError:
         return None
+    except (OSError, UnicodeDecodeError):
+        return {"unreadable": True}
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     parts = {m[0].strip(): m[1] for m in re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.M | re.S)}
     studies = []
@@ -105,7 +107,7 @@ def about(root):
             studies.append({"title": title.strip()[:200], "lines": lines})
     table = [[c.strip()[:100] for c in line.strip().strip("|").split("|")]
              for line in parts.get("Tests", "").splitlines() if line.strip().startswith("|")]
-    tests = [row for row in table[1:] if any(row) and not all(re.fullmatch(r":?-*:?", c) for c in row)]
+    tests = [row for row in table[1:] if any(map(given, row)) and not all(re.fullmatch(r":?-*:?", c) for c in row)]
     out = {"goal": fields(parts.get("Goal", ""), GOAL), "person": fields(parts.get("Person", ""), PERSON), "studies": studies,
            "tests": tests, "money": fields(parts.get("Money", ""), MONEY)}
     have = {name for name, _ in out["goal"] + out["person"] + out["money"] + [f for s in studies for f in s["lines"]]}
@@ -113,6 +115,6 @@ def about(root):
               "citizenship": "Citizenship", "education": None, "grade": "Grade", "lowest_grade": "Lowest passing grade",
               "tests": None, "funding": "Funding needed", "referees": None}
     filled = {"education": bool(studies), "tests": bool(tests),
-              "referees": bool(parts.get("Referees", "").strip()) or (root / "data" / "referees.json").is_file()}
+              "referees": any(given(line.strip(" -*")) for line in parts.get("Referees", "").splitlines()) or bool(read_store(root, "referees"))}
     out["missing"] = [item for item in MISSING if not filled.get(item, needed[item] in have)]
     return out

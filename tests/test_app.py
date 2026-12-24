@@ -448,6 +448,40 @@ class Rest(Base):
             self.assertEqual(self.post("/api/referee", body), 400, body)
         self.assertEqual(self.post("/api/referee", {"name": "Two"}, token=False), 403)
 
+    def test_a_second_person_with_nearly_the_same_name_changes_nothing(self):
+        self.two_guides()
+        self.assertEqual(self.post("/api/referee", {"name": "Dr Invented", "role": "teacher"}), 200)
+        self.assertEqual(self.post("/api/referee", {"name": "Dr. Invented", "role": "employer"}), 400)
+        self.assertEqual([p["role"] for p in self.state()["referees"]], ["teacher"])
+        self.assertEqual(self.post("/api/referee", {"name": "A", "key": [], "status": "to_ask"}), 400)
+
+    def test_the_same_paper_written_two_ways_is_ready_in_both_guides(self):
+        self.two_guides()
+        for key, name in ((KEY, "CV (Europass)"), (SWEDEN, "CV - Europass")):
+            path = self.root / "documents" / "applications" / key / "guide.json"
+            guide = json.loads(path.read_text(encoding="utf-8"))
+            common.write_atomic(path, json.dumps({**guide, "documents": [{"name": name, "how": "", "status": "todo"}]}))
+        self.assertEqual(self.post("/api/paper", {"id": self.state()["papers"][0]["id"], "status": "ready"}), 200)
+        guides = self.state()["guides"]
+        self.assertEqual([guides[k]["documents"][0]["status"] for k in (KEY, SWEDEN)], ["ready", "ready"])
+
+    def test_no_papers_are_asked_for_after_a_missed_final_date(self):
+        self.put({KEY: saved(deadline="2026-11-01", checked="2026-12-30")}, guide=True)
+        self.assertEqual(self.state()["papers"], [])
+
+    def test_a_profile_written_a_little_differently(self):
+        self.put({}, profile=False)
+        common.write_atomic(self.root / "profile" / "profile.md",
+                            "## Goal\n* **Degree wanted**: master\n- **Subjects:** unknown\n- **Start:** Not given yet\n"
+                            "## Tests\n| Test | Score | Date | Until |\n|---|---|---|---|\n| not given | not given | | |\n## Referees\nnot given\n")
+        common.write_atomic(self.root / "data" / "referees.json", '{"referees": {}}')
+        about = self.state()["about"]
+        self.assertEqual((about["goal"], about["tests"]), ([["Degree wanted", "master"]], []))
+        for name in ("subjects", "start", "tests", "referees"):
+            self.assertIn(name, about["missing"])
+        (self.root / "profile" / "profile.md").write_bytes("## Person\n- **Lives in:** Z\u00fcrich\n".encode("cp1252"))
+        self.assertEqual(self.state()["about"], {"unreadable": True})
+
     def test_every_command_file_is_listed(self):
         state = self.state()
         files = sorted(p.stem for p in (ROOT / ".claude" / "commands").glob("*.md"))
