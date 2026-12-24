@@ -213,6 +213,10 @@ class Screens(Base):
             self.assertEqual((state["today"]["next"], state["today"]["steps"], state["today"]["soon"]), (None, [], []), (items, rows))
         self.assertEqual(state["options"][0]["status"], "cannot_apply")
 
+    def test_preparing_steps_leave_once_it_is_sent(self):
+        self.put({KEY: saved()}, [self.application(status="submitted")])
+        self.assertEqual([s for s in self.state()["today"]["steps"] if s["date"] and s["date"] < "2027-01-15"], [])
+
     def test_options_and_today_show_the_same_date(self):
         self.put({KEY: saved(deadline="2027-02-24", checked="2026-12-01")})  # the newer guide says 15 January
         state = self.state()

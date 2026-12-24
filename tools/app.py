@@ -138,7 +138,10 @@ def steps_to_show(root, guides, rows):
         if (row and row["status"] not in OPEN) or ruled_out(items.get(key, {}), row):
             continue
         title = (row or {}).get("title") or guide.get("title") or key
+        sent = bool(row) and row["status"] != "preparing"
         for step in guide_steps(progress, key, guide):
+            if sent and not step["after_deadline"] and not step["done"]:
+                continue  # it was sent: preparing is over
             out.append({"key": key, "title": title, "step": step["id"], "what": step["title"], "date": step["finish_by"],
                         "when": step["when"], "done": step["done"]})
     return sorted(out, key=lambda s: s["date"] or "9999")
