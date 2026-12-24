@@ -100,6 +100,7 @@ send anything. If a bad web page tricks one, it can do little harm.
 | `page_guard.py` | Removes hidden text and warns about text that gives orders to an AI |
 | `page_decode.py` | Reads pages saved in old text formats |
 | `grade.py` | Estimates a German grade |
+| `app.py`, `web/` | The Today and Options screens. Started with `start.bat` or `start.command` |
 | `common.py` | Shared helpers: dates, web addresses, safe saving and the lock |
 
 ### Layer 6: private data
@@ -209,13 +210,13 @@ so next year's round counts as a new option.
 3. The data tools take a lock before they change a data file. Files the AI writes itself, such as `profile.md` and `guide.json`, have no lock.
 4. What the student types is sent to the AI provider. This cannot be avoided in this design.
 
-## 7. The planned screen app
+## 7. The screen app
 
 ```
   BROWSER  http://127.0.0.1:8765          CLAUDE CODE
      |                                         |
      v                                         v
-  tools/app.py  (planned, only this computer)  commands
+  tools/app.py  (only this computer)    commands
      |                                         |
      +--------> same Python functions <--------+
                          |
@@ -223,7 +224,7 @@ so next year's round counts as a new option.
               profile/  data/  documents/
 ```
 
-The app shows data and saves simple changes: a finished step, a new status, a referee. It has no AI inside.
+The app shows data and saves finished steps. Status changes and referees are **planned**. It has no AI inside.
 When the AI is needed, it shows the exact command to copy. This keeps it free, private and small. See [UI-PLAN.md](UI-PLAN.md).
 
 ## 8. Tests
@@ -232,6 +233,7 @@ When the AI is needed, it shows the exact command to copy. This keeps it free, p
 |---|---|
 | `test_tools.py` | Saving, scoring, dates, guides, reports |
 | `test_plan_data.py` | The lock, ticks, papers, referees, dates, the calendar file |
+| `test_app.py` | Who may talk to the app, what it serves and saves |
 | `test_docs.py` | Instructions and tools say the same thing, private files stay private |
 | `test_page_reader.py` | Reader agents cannot change anything, trap pages are flagged |
 | `test_fetch_page.py`, `test_robots_check.py`, `test_page_guard.py`, `test_page_decode.py` | Safe page reading |
