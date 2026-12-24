@@ -60,10 +60,12 @@ function term(name, label) {
 }
 
 function wordButton(found, label, focus) {
-  return el("button", { type: "button", class: "word", "data-focus": focus, onclick: () => {
+  return el("button", { type: "button", class: "word", "data-focus": focus, "aria-label": t("word.explain", { word: label }), onclick: () => {
     $("word-title").textContent = found.term;
     $("word").querySelector("p").textContent = found.meaning;
     $("word").querySelector("button").textContent = t("close");
+    const place = placeOf(document.activeElement);
+    $("word").onclose = () => { if (document.activeElement === document.body) goBack(place); };
     $("word").showModal();
   } }, label);
 }
@@ -122,7 +124,9 @@ function nextCard() {
     return el("div", { class: "card next" }, el("div", { class: "row" },
       el("div", {}, el("p", { class: "soft small" }, t("today.next")), el("h2", {}, next.what),
         el("p", {}, `${next.title}. ${next.date ? t("today.finish_by", { date: dated(next.date) }) : next.when || ""}`),
-        step ? el("button", { type: "button", class: "btn quiet", "data-focus": "did", onclick: () => setTick(step, true) }, t("today.done_next")) : null),
+        step ? el("button", { type: "button", class: "btn quiet", "data-focus": "did", onclick: async () => {
+          if (await setTick(step, true) && state.today.next) say(t("tick.next", { what: state.today.next.what }));
+        } }, t("today.done_next")) : null),
       state.guides[next.key] ? showGuide(next.key) : copy(option ? option.command : "/guide", t(option && option.command === "/rank" ? "options.compare" : "options.start"))));
   }
   const coming = now.next_date;
@@ -192,14 +196,16 @@ const link = (url) => (url ? el("a", { href: url, rel: "noopener noreferrer", ta
 const cell = (label, ...children) => el("td", { "data-label": label }, ...children);
 const ended = (o) => ["closed", "cannot_apply", "rejected", "accepted", "declined", "withdrawn", "no_response"].includes(o.status);
 
+const pays = (funding) => t("funding." + (["full", "partial", "tuition_only", "none"].includes(funding) ? funding : "unknown"));
+
 function optionRow(o) {
   const match = o.score === null ? t("options.unscored") : t("options.score", { score: o.score, verdict: o.verdict });
   const checked = o.checked ? t("options.checked", { date: nice(o.checked) }) : t("options.unconfirmed");
   return el("tr", {},
     el("td", {}, el("b", {}, o.title), el("br"), el("span", { class: "soft small" }, o.place)),
     cell(t("col.match"), match),
-    cell(t("col.pays"), t("funding." + o.funding), o.funding_note ? el("span", { class: "soft small" }, `. ${o.funding_note}`) : null),
-    cell(t("col.date"), o.date ? el("b", {}, dated(o.date)) : o.date_note || t("options.no_date"),
+    cell(t("col.pays"), pays(o.funding), o.funding_note ? el("span", { class: "soft small" }, `. ${o.funding_note}`) : null),
+    cell(t("col.date"), o.date ? el("b", {}, ended(o) ? nice(o.date) : dated(o.date)) : o.date_note || t("options.no_date"),
       o.early ? el("span", {}, " ", term("early date", t("options.early")), `: ${o.date_note || ""}`)
         : o.date && o.date_note ? el("span", { class: "small" }, ` ${o.date_note}`) : null,
       el("br"), el("span", { class: "soft small" }, checked + ". "), link(o.url)),
@@ -215,15 +221,17 @@ function fillOptions(holder) {
   holder.replaceChildren(rows.length ? el("table", {},
     el("thead", {}, el("tr", {}, ...["option", "match", "pays", "date", "status"].map((c) => el("th", { scope: "col" }, t("col." + c))))),
     el("tbody", {}, ...rows.map(optionRow))) : el("p", {}, t("options.none")));
+  return rows.length;
 }
 
 function optionsScreen() {
   if (state.first_start) return emptyScreen("first");
   if (!state.options.length) return emptyScreen("empty");
   const holder = el("div", {});
-  const search = el("input", { type: "search", "data-focus": "filter", oninput: (ev) => { filter.text = ev.target.value; fillOptions(holder); } });
+  const found = () => say(t("filter.count", { count: fillOptions(holder) }));
+  const search = el("input", { type: "search", "data-focus": "filter", oninput: (ev) => { filter.text = ev.target.value; found(); } });
   search.value = filter.text;
-  const select = el("select", { "data-focus": "show", onchange: (ev) => { filter.show = ev.target.value; fillOptions(holder); } },
+  const select = el("select", { "data-focus": "show", onchange: (ev) => { filter.show = ev.target.value; found(); } },
     ...["all", "not_started", "started", "ended"].map((v) => el("option", { value: v }, t("options." + v))));
   select.value = filter.show;
   fillOptions(holder);
@@ -266,7 +274,8 @@ function doneWord(e) {
   const guide = state.guides[e.key];
   const ticked = e.kind === "step" ? guide && guide.steps.some((s) => s.step === e.step && s.done)
     : e.kind === "act_by" && state.early_done.some((d) => d.key === e.key && d.date === e.date);
-  return t(!ticked && SENT.includes(statusOf(e.key)) ? "guide.sent" : "guide.done");
+  if (ticked || !SENT.includes(statusOf(e.key))) return t("guide.done");
+  return t(e.kind === "step" ? "guide.not_ticked" : "guide.sent");
 }
 
 function chosenKey() {
@@ -319,6 +328,9 @@ function stepBlock(key, step, number, canTick) {
 }
 
 async function setStatus(key, status) {
+  const guide = state.guides[key];
+  const left = status === "submitted" && !SENT.includes(statusOf(key)) && guide ? guide.steps.filter((s) => !s.done && !s.after_deadline) : [];
+  if (left.length && !window.confirm(t("confirm.sent", { count: left.length, steps: left.map((s) => "- " + s.what).join("\n") }))) return;
   await save("/api/status", { key, status });
   $("main").querySelector('[data-focus="status now"]')?.focus(); // the pressed button is gone
 }
@@ -348,7 +360,7 @@ function guideScreen() {
   }
   out.push(card(el("h2", { class: "tight" }, t("guide.dates")),
     ...(dates.length ? dates.map(dateLine) : [el("p", {}, t(over ? "guide.no_dates" : "options.no_date"))]),
-    el("div", { class: "row" }, fact(t("col.pays"), guide.pays || t("funding." + (option ? option.funding : "unknown"))),
+    el("div", { class: "row" }, fact(t("col.pays"), guide.pays || pays(option && option.funding)),
       guide.not_pays ? fact(t("guide.not_pays"), guide.not_pays) : null)));
   out.push(el("p", {}, copy(number ? "/apply " + number : "/apply", t("guide.write"))));
   out.push(el("h2", {}, t("guide.steps") + " ", el("span", { class: "soft small" }, t("guide.count", { done, total: guide.steps.length }))),
@@ -420,7 +432,8 @@ function scale(first, last, at) {
   const months = [], day = new Date(first + "T00:00:00Z");
   day.setUTCDate(1);
   day.setUTCMonth(day.getUTCMonth() + 1);
-  while (day.toISOString().slice(0, 10) <= last) {
+  const end = Date.parse(last); // compared as numbers: a year after 9999 is written differently
+  while (day.getTime() <= end && months.length < 1200) {
     months.push(day.toISOString().slice(0, 10));
     day.setUTCMonth(day.getUTCMonth() + 1);
   }
@@ -500,18 +513,19 @@ function timelineScreen() {
 // Nothing is saved until the button is pressed: arrow keys change a list while it is only being read.
 const picker = (label, value, choices, change, focus) => {
   const button = el("button", { type: "button", class: "btn quiet", "data-focus": "save " + focus, disabled: true,
-    "aria-label": `${t("save")}: ${label}`, onclick: () => change(select.value) }, t("save"));
-  const select = el("select", { "data-focus": focus, "aria-label": label, onchange: () => { button.disabled = select.value === value; } },
+    "aria-label": `${t("save")}: ${label}`, onclick: () => { delete draft.picks[focus]; change(select.value); } }, t("save"));
+  const select = el("select", { "data-focus": focus, "aria-label": label, onchange: () => { draft.picks[focus] = select.value; button.disabled = select.value === value; } },
     ...choices.map(([v, text]) => el("option", { value: v }, text)));
-  select.value = value;
+  select.value = choices.some(([v]) => v === draft.picks[focus]) ? draft.picks[focus] : value;
+  button.disabled = select.value === value;
   return el("span", { class: "pick" }, select, button);
 };
 
 function papersScreen() {
   if (state.first_start) return emptyScreen("first");
   const rows = state.papers.map((p) => el("tr", {},
-    el("td", {}, el("b", {}, p.name), ...p.needed_by.map((n) => n.how).filter((h, i, all) => h && all.indexOf(h) === i)
-      .map((h) => el("span", { class: "soft small" }, el("br"), h))),
+    el("td", {}, el("b", {}, p.name), ...[...new Set(p.needed_by.map((n) => n.how).filter(Boolean))].map((how, i, all) =>
+      el("span", { class: "soft small" }, el("br"), all.length > 1 ? `${p.needed_by.filter((n) => n.how === how).map((n) => n.title).join(", ")}: ${how}` : how))),
     cell(t("col.needed"), p.needed_by.map((n) => n.title + (n.optional ? ` (${t("paper.optional")})` : "")).join(", ") || t("papers.nobody")),
     cell(t("col.status"), picker(`${t("col.status")}: ${p.name}`, p.status, ["todo", "ready"].map((s) => [s, t("paper." + s)]),
       (status) => save("/api/paper", { id: p.id, status }), "paper " + p.id))));
@@ -527,10 +541,10 @@ function papersScreen() {
         over(a.key) ? el("p", { class: "soft small" }, t("papers.finished"))
           : ["to_ask", "asked", "agreed"].includes(a.status)
           ? el("p", {}, copy(a.command, t(a.status === "to_ask" ? "papers.ask" : "papers.remind"), true)) : null)),
-      free.length ? el("label", { class: "field" }, t("papers.link"), picker(t("papers.link"), "", [["", t("papers.choose")], ...free.map((o) => [o.key, o.title])],
+      free.length ? el("label", { class: "field" }, t("papers.link"), picker(`${t("papers.link")}: ${r.name}`, "", [["", t("papers.choose")], ...free.map((o) => [o.key, o.title])],
         (key) => save("/api/referee", { id: r.id, key, status: "to_ask" }), "link " + r.id)) : null);
   };
-  const name = el("input", { type: "text", maxlength: 120, required: true, "data-focus": "new name" });
+  const name = el("input", { type: "text", maxlength: 120, "aria-required": "true", "data-focus": "new name" });
   const role = el("input", { type: "text", maxlength: 120, "data-focus": "new role" });
   name.value = draft.name;
   role.value = draft.role;
@@ -538,7 +552,7 @@ function papersScreen() {
   role.addEventListener("input", () => { draft.role = role.value; });
   const form = el("form", { class: "filters", onsubmit: async (ev) => {
     ev.preventDefault();
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim()) { say(t("papers.need_name")); name.focus(); return; }
     const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
     if (state.referees.some((r) => plain(r.name) === plain(draft.name))) { say(t("papers.exists")); return; }
     const body = { name: draft.name, role: draft.role };
@@ -556,7 +570,7 @@ function papersScreen() {
     card(el("p", {}, t(state.referees.length ? "papers.more" : "papers.no_referee")), form)];
 }
 
-const draft = { name: "", role: "", find: "" }; // what is being typed survives a reload of the data
+const draft = { name: "", role: "", find: "", picks: {} }; // what is being typed survives a reload of the data
 
 // What can I do?
 
@@ -572,8 +586,9 @@ function helpScreen() {
         copy("/" + c.name, t("help.copy", { command: "/" + c.name }), true)))),
       ...(found.length ? [el("h2", {}, t("guide.words")), card(...found.map((w) => el("p", {}, el("b", {}, w.term + ". "), w.meaning)))] : []),
       ...(commands.length || found.length ? [] : [el("p", {}, t("help.none"))]));
+    return commands.length + found.length;
   };
-  const search = el("input", { type: "search", "data-focus": "find", oninput: (ev) => { draft.find = ev.target.value; fill(); } });
+  const search = el("input", { type: "search", "data-focus": "find", oninput: (ev) => { draft.find = ev.target.value; say(t("filter.count", { count: fill() })); } });
   search.value = draft.find;
   fill();
   return [el("h1", {}, t("menu.help")), el("p", { class: "soft" }, t("help.intro")),
@@ -617,10 +632,10 @@ function explain(main) {
   const texts = [];
   while (walker.nextNode()) texts.push(walker.currentNode);
   const used = new Map();
-  let count = 0;
+  const count = new Map(); // a lasting name for each marked word
   for (let node of texts) {
     // Not inside something that already does a thing when pressed, and not in a heading or a drawing.
-    if (node.parentElement.closest("a, button, label, summary, select, option, h1, h2, h3, th, svg")) continue;
+    if (node.parentElement.closest("a, b, button, label, summary, select, option, h1, h2, h3, th, svg")) continue;
     const block = node.parentElement.closest(".card, tr, details") || main;
     if (!used.has(block)) used.set(block, new Set());
     while (node) {
@@ -630,7 +645,8 @@ function explain(main) {
       if (!used.get(block).has(word)) {
         used.get(block).add(word);
         const hit = node.splitText(found.index);
-        hit.replaceWith(wordButton(word, hit.data, `word ${count++}`));
+        count.set(word.term, (count.get(word.term) || 0) + 1);
+        hit.replaceWith(wordButton(word, hit.data, `word ${word.term} ${count.get(word.term)}`));
       }
       node = after;
     }
@@ -644,9 +660,26 @@ const current = () => {
   return SCREENS[name] ? name : "today";
 };
 
+// The same control after the screen is drawn again, so the keyboard does not lose its place.
+const controls = () => [...document.querySelectorAll("#menu a, #main a, #main button, #main summary, #main input, #main select")];
+const nameOf = (n) => n.dataset.focus || (n.tagName === "SUMMARY" ? "summary " + n.parentElement.dataset.focus
+  : `${n.tagName} ${n.getAttribute("href") || ""} ${n.textContent}`);
+function placeOf(n) {
+  if (!n || !controls().includes(n)) return null;
+  const name = nameOf(n);
+  return { name, nth: controls().filter((c) => nameOf(c) === name).indexOf(n), at: controls().indexOf(n) };
+}
+function goBack(place) {
+  if (!place) return;
+  const all = controls();
+  let target = all.filter((c) => nameOf(c) === place.name)[place.nth];
+  if (target && target.disabled) target = target.previousElementSibling; // a Save button: back to its list
+  (target || all[Math.min(place.at, all.length - 1)] || $("main")).focus();
+}
+
 function render() {
   const name = current(), main = $("main");
-  const focused = document.activeElement && document.activeElement.dataset.focus;
+  const focused = placeOf(document.activeElement);
   const opened = new Set([...main.querySelectorAll("details[open]")].map((n) => n.dataset.focus));
   $("menu").replaceChildren(el("strong", {}, "AI Academic Search"), ...Object.keys(SCREENS).map((s) =>
     el("a", { href: "#" + s, "aria-current": s === name ? "page" : null }, t("menu." + s))));
@@ -654,7 +687,14 @@ function render() {
   main.replaceChildren(...(state.damaged ? damagedScreen() : SCREENS[name]()).filter(Boolean));
   if (!state.damaged) explain(main);
   main.querySelectorAll("details").forEach((n) => { n.open = opened.has(n.dataset.focus); });
-  if (focused) [...main.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === focused)?.focus();
+  goBack(focused);
+}
+
+function offline() {
+  state = null;
+  if ($("main").querySelector("[role=alert]")) return; // said already
+  $("main").replaceChildren(el("h1", {}, t("error.title")), el("p", { class: "warn", role: "alert" }, t("error.closed")));
+  $("main").focus();
 }
 
 async function load() {
@@ -662,8 +702,7 @@ async function load() {
     state = await api("/api/state");
     render();
   } catch {
-    state = null;
-    $("main").replaceChildren(el("p", { class: "warn" }, t("error.closed")));
+    offline();
   }
 }
 
@@ -672,8 +711,7 @@ async function watch() {
     const found = await api("/api/version");
     if (!state || found.version !== state.version) await load();
   } catch {
-    state = null;
-    $("main").replaceChildren(el("p", { class: "warn" }, t("error.closed")));
+    offline();
   }
   timer = setTimeout(watch, 3000);
 }

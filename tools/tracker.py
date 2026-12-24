@@ -28,7 +28,10 @@ def read_rows(path):
         reader = csv.DictReader(handle)
         if reader.fieldnames != FIELDS:
             raise UserError(f"{path} has unexpected columns: {reader.fieldnames}")
-        return [dict(row) for row in reader]
+        rows = [dict(row) for row in reader]
+        if any(None in row or None in row.values() for row in rows):
+            raise UserError(f"{path} has a row with the wrong number of parts")
+        return rows
 
 
 def safe(value):

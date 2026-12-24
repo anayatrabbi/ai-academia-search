@@ -222,7 +222,7 @@ def referee_change(root, today, data):
         if (key is None) != (status is None) or (key is not None and
                                                  (not isinstance(key, str) or key not in known_keys(root) or status not in REFEREE_STATUS)):
             raise UserError("an application and a status go together")
-        set_referee(root, name.strip(), today, role and role.strip(), key, status)
+        set_referee(root, name.strip(), today, role and role.strip(), key, status, ident)
 
 
 def build_state(root, today):
@@ -365,7 +365,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data.get("step"), str) or not isinstance(data.get("done"), bool):
                     raise UserError("step and done are needed")
                 tick(self.server.root, key, data["step"], data["done"], self.server.today or date.today())
-        except (UserError, ValueError, OSError, RecursionError) as exc:
+        except (UserError, ValueError, OSError, RecursionError, AttributeError, TypeError, KeyError) as exc:  # hand-edited files
             print(f"refused: {exc!r}", file=sys.stderr)
             return self.send(400, {"error": "not saved"})
         return self.send(200, {"ok": True})
