@@ -12,11 +12,12 @@ import difflib
 import hashlib
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import page_guard
-from common import ROOT, UserError, is_web_url, locked, read_json, write_atomic
+from common import KEPT, ROOT, UserError, is_web_url, locked, read_json, write_atomic
 from page_decode import decode_page
 
 MAX_BYTES = 25_000_000
@@ -29,7 +30,11 @@ def app_folder(root, key):
     if (not isinstance(key, str) or not key or len(key) > 150 or any(c in key for c in '/\\:*?"<>|')
             or key.startswith(".") or key.endswith((".", " ")) or not key.isprintable()):
         raise UserError("this is not an application key")
-    return Path(root) / "documents" / "applications" / key
+    base = Path(root) / "documents" / "applications"
+    for folder in (base / key, *(base / key / name for name in KEPT)):  # a link must not lead outside
+        if folder.resolve() != base.resolve() / folder.relative_to(base):
+            raise UserError(f"{folder} is a link to another place. Use a normal folder")
+    return base / key
 
 
 def inside(path, folder):
@@ -83,23 +88,40 @@ def save_sent(root, key, files, today):
     with locked(folder / "record.json"):
         (folder / "sent").mkdir(parents=True, exist_ok=True)
         out = next_path(folder / "sent", today.isoformat())
-        out.mkdir()
-        for name, data in contents.items():
-            create(out / name, data)
-        listed = [{"name": n, "bytes": len(d), "sha256": hashlib.sha256(d).hexdigest()} for n, d in contents.items()]
-        create(out / "manifest.json", (json.dumps({"date": today.isoformat(), "files": listed}, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        number = 1 + max((saved_number(p) for p in (folder / "sent").iterdir()), default=0)
+        partial = folder / "sent" / f".partial-{out.name}"
+        shutil.rmtree(partial, ignore_errors=True)
+        try:
+            partial.mkdir()
+            for name, data in contents.items():
+                create(partial / name, data)
+            listed = [{"name": n, "bytes": len(d), "sha256": hashlib.sha256(d).hexdigest()} for n, d in contents.items()]
+            manifest = {"date": today.isoformat(), "number": number, "files": listed}
+            create(partial / "manifest.json", (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            partial.rename(out)  # only a complete copy gets a date as its name
+        except (OSError, UnicodeError) as exc:
+            shutil.rmtree(partial, ignore_errors=True)
+            raise UserError(f"nothing was saved: {exc}") from exc
     return out
+
+
+def saved_number(folder):
+    try:
+        number = read_json(folder / "manifest.json").get("number")
+    except (UserError, AttributeError):
+        return 0
+    return number if isinstance(number, int) else 0
 
 
 def sent_copies(root, key):
     """Oldest first. "unchanged" is false when a file no longer matches its fingerprint."""
     folder = app_folder(root, key) / "sent"
     out = []
-    for one in sorted((p for p in folder.glob("*") if p.is_dir()), key=in_order):
+    for one in sorted((p for p in folder.glob("*") if p.is_dir() and not p.name.startswith(".")), key=lambda p: (saved_number(p), p.name)):
         try:
             manifest = read_json(one / "manifest.json")
             listed = [(one / Path(f["name"]).name, f["sha256"]) for f in manifest["files"]]
-            same = all(p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == digest for p, digest in listed)
+            same = {p.name for p in one.iterdir()} == {p.name for p, _ in listed} | {"manifest.json"} and all(p.is_file() and hashlib.sha256(p.read_bytes()).hexdigest() == digest for p, digest in listed)
         except (UserError, KeyError, TypeError, OSError):
             listed, same = [], False
         out.append({"date": one.name[:10], "folder": str(one), "files": [str(p) for p, _ in listed], "unchanged": same})
@@ -128,8 +150,8 @@ def save_rules(root, key, infile, url, today, changes=None):
         history = folder / "rules" / hashlib.sha256(url.encode("utf-8", "replace")).hexdigest()[:8]
         history.mkdir(parents=True, exist_ok=True)
         if not (history / "address.txt").exists():
-            write_atomic(history / "address.txt", url + "\n")
-        older = sorted((p for p in history.iterdir() if p.suffix in (".txt", ".pdf") and p.name != "address.txt"), key=in_order)
+            create(history / "address.txt", (url + "\n").encode("utf-8", "replace"))
+        older = sorted((p for p in history.iterdir() if p.suffix in (".txt", ".pdf") and p.name != "address.txt"), key=lambda p: (p.stat().st_mtime_ns, in_order(p)))  # in the order of saving
         result = {"status": "first copy", "added": 0, "removed": 0, "warning": warning}
         if older:
             previous = older[-1].read_bytes()

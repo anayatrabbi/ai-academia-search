@@ -12,7 +12,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import common, records, tracker  # noqa: E402,E401
+import common, records, report, tracker  # noqa: E402,E401
 
 KEY = "institute_invented-award_2027"
 DAY = date(2026, 12, 24)
@@ -84,6 +84,62 @@ class Sent(Base):
             with self.assertRaises(common.UserError, msg=(key, files)):
                 records.save_sent(self.root, key, files, DAY)
         self.assertFalse((self.folder / "sent").exists())
+
+
+class Protected(Base):
+    """The other tools and odd cases found in review."""
+
+    def test_no_other_tool_can_write_over_or_delete_a_kept_copy(self):
+        files = [self.file("statement.md", "one"), self.file("statement.pdf", b"%PDF sent"), self.file("cv.html", "<p>sent</p>")]
+        folder = records.save_sent(self.root, KEY, files, DAY)
+        for args in (["doc", "--in", str(folder / "statement.md")], ["dashboard", "--out", str(folder / "cv.html")],
+                     ["shortlist", "--out", str(folder / "cv.html")], ["shortlist", "--out", str(folder / "new.html")]):
+            with self.assertRaises(common.UserError, msg=args), contextlib.redirect_stdout(io.StringIO()):
+                report.main(args)
+        for name in ("sent", "SENT", "rules", "followups"):
+            with self.assertRaises(common.UserError, msg=name):
+                common.write_atomic(self.folder / name / "x.txt", "y")
+        self.assertTrue(records.sent_copies(self.root, KEY)[0]["unchanged"])
+        self.assertEqual((folder / "statement.pdf").read_bytes(), b"%PDF sent")
+
+    def test_a_linked_application_folder_is_refused(self):
+        other = self.root / "documents" / "applications" / "linked"
+        try:
+            other.symlink_to(self.outside, target_is_directory=True)
+        except OSError:
+            return
+        with self.assertRaises(common.UserError):
+            records.save_sent(self.root, "linked", [self.file("a.md", "one")], DAY)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_a_save_that_fails_halfway_leaves_nothing(self):
+        records.save_sent(self.root, KEY, [self.file("a.md", "one")], DAY)
+        with mock.patch.object(records, "create", side_effect=OSError("disk full")), self.assertRaises(common.UserError):
+            records.save_sent(self.root, KEY, [self.file("a.md", "two")], DAY)
+        self.assertEqual([p.name for p in (self.folder / "sent").iterdir()], ["2026-12-24"])
+
+    def test_an_added_file_is_a_change_and_the_last_saved_is_the_newest(self):
+        first = records.save_sent(self.root, KEY, [self.file("a.md", "one")], DAY)
+        records.save_sent(self.root, KEY, [self.file("a.md", "two")], date(2026, 12, 1))  # a wrong date
+        self.assertEqual(Path(records.sent_copies(self.root, KEY)[-1]["files"][0]).read_text(), "two")
+        (first / "added.txt").write_text("x")
+        self.assertFalse(records.sent_copies(self.root, KEY)[0]["unchanged"])
+
+    def test_the_tracker_option_cannot_make_other_kinds_of_file_or_show_their_text(self):
+        secret = self.file(".env", "API_TOKEN=invented-123\n", self.outside)
+        with self.assertRaises(common.UserError) as refused:
+            tracker.main(["list", "--tracker", str(secret)])
+        self.assertNotIn("invented-123", str(refused.exception))
+        odd = self.file("odd.csv", "API_TOKEN=invented-123\n", self.outside)
+        with self.assertRaises(common.UserError) as refused:
+            tracker.main(["list", "--tracker", str(odd)])
+        self.assertNotIn("invented-123", str(refused.exception))
+        target = self.outside / "zz.md"
+        with self.assertRaises(common.UserError):
+            tracker.main(["set", "--tracker", str(target), "--key", "k", "--title", "T", "--status", "preparing"])
+        self.assertFalse(target.exists())
+        tracker.update(self.root / "data" / "other.csv", KEY, DAY, status="rejected", title="T")
+        self.assertEqual(records.read_record(self.root, KEY)["stages"], [])
 
 
 class Rules(Base):

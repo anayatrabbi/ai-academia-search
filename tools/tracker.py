@@ -30,8 +30,8 @@ def read_rows(path):
         return []
     with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
-        if reader.fieldnames != FIELDS:
-            raise UserError(f"{path} has unexpected columns: {reader.fieldnames}")
+        if reader.fieldnames != FIELDS:  # never show what is in it: --tracker could name any file
+            raise UserError(f"{path} has unexpected columns. It is not an application list")
         rows = [dict(row) for row in reader]
         if any(None in row or None in row.values() for row in rows):
             raise UserError(f"{path} has a row with the wrong number of parts")
@@ -97,7 +97,7 @@ def update(path, key, today, news=False, note=None, unsend=False, **fields):
         row["notes"] = f"{row['notes']} | {entry}" if row["notes"] else entry
     write_rows(path, rows)
     data = Path(path).resolve().parent
-    if changed and data.name == "data":  # the project's own list: keep the history beside the documents
+    if changed and data.name == "data" and Path(path).name == "tracker.csv":  # the project's own list: keep the history beside the documents
         records.add_stage(data.parent, key, row["status"], today)
     return created, row
 
@@ -134,6 +134,8 @@ def main(argv=None):
     dated.add_argument("--today", type=date.fromisoformat, default=date.today())
     records.add_commands(sub, dated)
     args = parser.parse_args(argv)
+    if getattr(args, "tracker", None) and args.tracker.suffix.casefold() != ".csv":
+        raise UserError("--tracker must be a .csv file")
     return args.func(args)
 
 

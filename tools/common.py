@@ -132,8 +132,20 @@ def locked(path, wait=30):
         state[0].release()
 
 
+KEPT = ("sent", "rules", "followups")  # copies kept as proof: written once, by records.py only
+
+
+def refuse_kept(path):
+    """No tool writes over, adds to or deletes from a kept copy."""
+    parts = [p.casefold().rstrip(". ") for p in Path(path).resolve().parts]
+    for at in range(len(parts) - 3):
+        if parts[at:at + 2] == ["documents", "applications"] and parts[at + 3] in KEPT:
+            raise UserError(f"{path} is in a folder of kept copies. They are never changed; work on a draft outside it")
+
+
 def write_atomic(path, text):
     path = Path(path)
+    refuse_kept(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
     try:
