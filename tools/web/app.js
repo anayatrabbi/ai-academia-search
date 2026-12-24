@@ -244,6 +244,24 @@ const section = (name, ...children) => el("details", { "data-focus": "part " + n
 const outside = (url, label) => (url ? el("a", { href: url, rel: "noopener noreferrer", target: "_blank" }, label) : null);
 const list = (tag, values) => el(tag, {}, ...values.map((v) => el("li", {}, v)));
 
+const SENT = ["submitted", "interview", "waitlisted", "admitted", "awarded"];
+const statusOf = (key) => (state.options.find((o) => o.key === key) || {}).status || "not_started";
+
+// Not sent, and every final date is behind: the same rule Today uses to stop offering steps.
+function tooLate(key) {
+  const dues = state.events.filter((e) => e.key === key && ["deadline", "saved_deadline"].includes(e.kind));
+  return !SENT.includes(statusOf(key)) && dues.length > 0 && dues.every((e) => e.passed);
+}
+
+// "Done" only for what the student ticked. Sending an application does not do its steps.
+function doneWord(e) {
+  if (e.kind === "opens") return t("days.passed");
+  const guide = state.guides[e.key];
+  const ticked = e.kind === "step" ? guide && guide.steps.some((s) => s.step === e.step && s.done)
+    : e.kind === "act_by" && state.early_done.some((d) => d.key === e.key && d.date === e.date);
+  return t(!ticked && SENT.includes(statusOf(e.key)) ? "guide.sent" : "guide.done");
+}
+
 function chosenKey() {
   const part = location.hash.split("/")[1];
   if (!part) return null;
@@ -263,11 +281,20 @@ function guideList() {
 function dateLine(e) {
   const early = e.kind === "act_by";
   return el("p", {}, el("b", {}, dated(e.date)), ". ", early ? term("early date", t("options.early")) : eventText(e),
-    early ? `: ${e.what}. ` : ". ", e.note, e.done ? ` ${t("guide.done")}.` : null, unconfirmed(e.confirmed));
+    early ? `: ${e.what}. ` : ". ", e.note, e.done ? ` ${doneWord(e)}.` : null, unconfirmed(e.confirmed));
+}
+
+// A countdown only for a step that is still to be done in time.
+function stepWhen(key, step) {
+  const status = statusOf(key);
+  if (ended({ status })) return "";
+  if (!step.done && SENT.includes(status) && !step.after_deadline) return t("guide.step_sent");
+  if (!step.done && tooLate(key)) return t("guide.step_late");
+  return step.date ? t("today.finish_by", { date: dated(step.date) }) : step.when;
 }
 
 function stepBlock(key, step, number, canTick) {
-  const when = step.date ? t("today.finish_by", { date: dated(step.date) }) : step.when;
+  const when = stepWhen(key, step);
   const took = step.takes ? ` ${t("guide.takes", { time: step.takes })}` : "";
   const box = el("input", { type: "checkbox", "data-focus": `tick ${key} ${step.step}`, disabled: !canTick,
     onchange: (ev) => setTick({ key, step: step.step }, ev.target.checked) });
@@ -299,18 +326,21 @@ function guideScreen() {
   const final = dates.find((e) => e.kind === "deadline");
   const number = option && option.command.startsWith("/guide ") ? option.command.slice(6) : "";
   const fact = (label, value) => el("div", {}, el("p", { class: "soft small" }, label), el("p", {}, el("b", {}, value)));
-  const canTick = status !== "cannot_apply";
+  const over = ended({ status });
+  const canTick = !over;
   const done = guide.steps.filter((s) => s.done).length;
   const match = { met: "good", fixable: "warn", unclear: "warn", not_met: "bad" };
   const out = [el("h1", {}, option ? option.title : guide.title),
     el("p", {}, `${option ? option.place + ". " : ""}${guide.verdict}`),
     guide.summary ? el("p", { class: "soft" }, guide.summary) : null];
   if (status === "cannot_apply") out.push(card(el("p", { class: "bad" }, `${t("status.cannot_apply")}: ${option.why_not || ""}`)));
+  else if (over) out.push(card(el("p", { class: "warn" }, t("guide.status", { status: t("status." + status) }))));
+  if (tooLate(key)) out.push(card(el("p", { class: "warn" }, t("today.missed_final"))));
   if (final && guide.deadline && final.date !== guide.deadline) {
     out.push(card(el("p", { class: "warn" }, t("guide.old", { date: nice(guide.prepared) })), copy(option ? option.command : "/guide", t("guide.rebuild"), true)));
   }
   out.push(card(el("h2", { class: "tight" }, t("guide.dates")),
-    ...(dates.length ? dates.map(dateLine) : [el("p", {}, option && option.date ? `${t("kind.deadline")}: ${dated(option.date)}` : t("options.no_date"))]),
+    ...(dates.length ? dates.map(dateLine) : [el("p", {}, t(over ? "guide.no_dates" : "options.no_date"))]),
     el("div", { class: "row" }, fact(t("col.pays"), guide.pays || t("funding." + (option ? option.funding : "unknown"))),
       guide.not_pays ? fact(t("guide.not_pays"), guide.not_pays) : null)));
   out.push(el("p", {}, copy(number ? "/apply " + number : "/apply", t("guide.write"))));
@@ -388,14 +418,17 @@ function scale(first, last, at) {
     day.setUTCMonth(day.getUTCMonth() + 1);
   }
   const every = Math.max(1, Math.ceil(months.length / 6));
-  const label = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString(words._locale, { timeZone: "UTC", month: "short", year: iso.slice(5, 7) === "01" ? "numeric" : undefined });
+  const shown = months.filter((m, i) => i % every === 0 && at(m) < 92);
+  // The year is written on the first label and wherever it changes.
+  const label = (iso, i) => new Date(iso + "T00:00:00Z").toLocaleDateString(words._locale,
+    { timeZone: "UTC", month: "short", year: !i || shown[i - 1].slice(0, 4) !== iso.slice(0, 4) ? "numeric" : undefined });
   return svg("svg", { class: "scale", "aria-hidden": "true", focusable: "false" },
-    ...months.filter((m, i) => i % every === 0 && at(m) < 92).map((m) => svg("text", { x: at(m) + "%", y: 14 }, label(m))));
+    ...shown.map((m, i) => svg("text", { x: at(m) + "%", y: 14 }, label(m, i))));
 }
 
 function laneNote(events) {
   const early = events.find((e) => e.kind === "act_by"), final = events.find((e) => e.kind === "deadline");
-  const after = (e) => (e.done ? ` (${t("guide.done")})` : e.passed ? ` (${t("days.passed")})` : "") + (e.confirmed ? "" : `. ${t("options.unconfirmed")}`);
+  const after = (e) => (e.done ? ` (${doneWord(e)})` : e.passed ? ` (${t("days.passed")})` : "") + (e.confirmed ? "" : `. ${t("options.unconfirmed")}`);
   const parts = [];
   if (early) parts.push(`${t("options.early")}: ${nice(early.date)}${after(early)}`);
   if (final) parts.push(`${t("timeline.final")}: ${nice(final.date)}${after(final)}`);
@@ -444,7 +477,8 @@ function timelineScreen() {
     out.push(el("h2", {}, t("timeline.list")), el("table", {},
       el("thead", {}, el("tr", {}, ...["when", "what", "for"].map((c) => el("th", { scope: "col" }, t("col." + c))))),
       el("tbody", {}, ...events.map((e) => el("tr", {},
-        el("td", {}, el("b", {}, nice(e.date)), el("br"), el("span", { class: "soft small" }, e.done ? t("guide.done") : daysLeft(e.days_left))),
+        el("td", {}, el("b", {}, nice(e.date)), el("br"), el("span", { class: "soft small" },
+          e.done ? doneWord(e) : tooLate(e.key) && !e.passed ? t("guide.late") : daysLeft(e.days_left))),
         cell(t("col.what"), eventText(e), e.kind === "act_by" ? el("span", {}, " ", term("early date", t("options.early"))) : null,
           e.note ? el("span", { class: "small" }, `. ${e.note}`) : null, unconfirmed(e.confirmed)),
         cell(t("col.for"), e.title))))),

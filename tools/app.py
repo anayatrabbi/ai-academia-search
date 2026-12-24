@@ -158,7 +158,6 @@ def dated_events(root, today, guides):
             note = item.get("deadline_note") if parse_day(item.get("deadline")) == due else None
             if not note and parse_day(guide.get("deadline")) == due:
                 note = guide.get("deadline_note")
-        event.pop("url")
         out.append({**event, "note": note if isinstance(note, str) else None})
     return out
 
@@ -195,7 +194,7 @@ def build_state(root, today):
         view = today_view(root, today)
         view["steps"] = steps_to_show(root, guides, rows)
         ticked = early_done(root, today)
-        events = dated_events(root, today, guides)
+        events = [{k: v for k, v in e.items() if k != "url"} for e in dated_events(root, today, guides)]
         shown = {key: guide_view(root, key, guide) for key, guide in guides.items()}
         json.dumps([found, view, events, shown], allow_nan=False)  # a browser cannot read NaN
     except Exception as exc:  # a hand-edited file can break in many ways; say so and change nothing
@@ -256,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"version": version(root, today)})
         if self.path == "/api/calendar":
             try:
-                text = ics_file.render(timeline(root, today)["events"], today)
+                text = ics_file.render(dated_events(root, today, read_guides(root)[0]), today)
                 return self.send(200, text.encode("utf-8", "replace"), "text/calendar")
             except Exception as exc:  # damaged data: the screen says so
                 print(f"no calendar: {exc!r}", file=sys.stderr)

@@ -357,6 +357,8 @@ class Guide(Base):
         self.assertTrue(headers["Content-Type"].startswith("text/calendar"))
         for part in (b"BEGIN:VCALENDAR", b"DTSTART;VALUE=DATE:20270115", b"DTSTART;VALUE=DATE:20270224", b"Final deadline - Sweden Award"):
             self.assertIn(part, body)
+        self.put({KEY: saved(deadline="2027-01-15", deadline_note="until 2 p.m. in Hungary")}, guide=False)
+        self.assertIn(b"until 2 p.m. in Hungary", self.request("/api/calendar")[1].replace(b"\r\n ", b""))
         self.assertEqual(self.request("/api/calendar", token=False)[0], 403)
         self.assertEqual(self.request("/api/calendar", Host="evil.example")[0], 403)
         common.write_atomic(self.root / "data" / "opportunities.json", "{broken")
