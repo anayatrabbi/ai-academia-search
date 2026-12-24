@@ -80,7 +80,7 @@ Each needs a designed screen, not a blank page.
 
 ## Safety of the app
 - Listens only on `127.0.0.1` and checks the `Host` header, so other computers and other websites cannot use it.
-- Every change needs a secret token made at start.
+- Reading private data and every change need a secret made at start. The address carries a code that is traded for it once.
 - Serves only a fixed list of screens and the student's own reports. Never any path typed in the address.
 - Changes go through the same Python checks the AI uses. It cannot run commands.
 - All text is escaped. A strict content security policy blocks outside code.

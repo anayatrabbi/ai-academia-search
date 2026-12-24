@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import app, common, opportunities, tracker  # noqa: E402,E401
+import app, common, opportunities, plan_data, tracker  # noqa: E402,E401
 
 TODAY = date(2026, 12, 23)
 KEY = "ministry_state-award_2027"
@@ -143,7 +143,7 @@ class Screens(Base):
         options = {o["key"]: o for o in state["options"]}
         self.assertEqual([o["key"] for o in state["options"]][0], KEY)
         self.assertEqual((options[KEY]["status"], options[KEY]["has_guide"], options[KEY]["command"], options[KEY]["checked"]),
-                         ("preparing", True, "/guide 1", "2026-12-22"))
+                         ("preparing", True, "/guide 1", "2026-12-23"))  # the guide is newer
         self.assertEqual((options["bad-url"]["status"], options["bad-url"]["url"], options["bad-url"]["score"]), ("unreachable", None, None))
         self.assertEqual((options["no"]["status"], options["no"]["why_not"]), ("cannot_apply", "Citizens only"))
         self.assertEqual(state["today"]["next"]["key"], KEY)
@@ -204,6 +204,50 @@ class Screens(Base):
             self.addCleanup(connection.close)
             connection.sendall(b"POST /api/tick HTTP/1.0\r\nHost: evil\r\nContent-Length: " + length + b"\r\n\r\n")
             self.assertIn(b" 403 ", connection.recv(100), length[:8])
+
+    def test_no_steps_for_an_option_the_student_cannot_apply_to(self):
+        no = {**saved()["gates"], "eligibility": {"verdict": "FAIL", "note": "Citizens only"}}
+        for items, rows in (({KEY: saved(gates=no)}, []), ({KEY: saved(status="closed")}, []), ({KEY: saved(gates=no)}, [self.application()])):
+            self.put(items, rows)
+            state = self.state()
+            self.assertEqual((state["today"]["next"], state["today"]["steps"], state["today"]["soon"]), (None, [], []), (items, rows))
+        self.assertEqual(state["options"][0]["status"], "cannot_apply")
+
+    def test_options_and_today_show_the_same_date(self):
+        self.put({KEY: saved(deadline="2027-02-24", checked="2026-12-01")})  # the newer guide says 15 January
+        state = self.state()
+        option = state["options"][0]
+        self.assertEqual((option["date"], option["checked"]), ("2027-01-15", "2026-12-23"))
+        self.assertIn("7 p.m. in Dhaka", option["date_note"])
+        self.assertEqual([e["date"] for e in state["today"]["soon"]], ["2027-01-15"])
+
+    def test_an_early_date_can_be_ticked_and_unticked(self):
+        self.put({KEY: saved(act_by="2027-01-05", act_by_note="apply for admission")}, [self.application()])
+        early = lambda state: [e for e in state["today"]["soon"] if e["kind"] == "act_by"]
+        self.assertTrue(early(self.state()))
+        for done in (True, False, True):
+            status, body, _ = self.request("/api/early", "POST", {"key": KEY, "date": "2027-01-05", "done": done})
+            self.assertEqual(status, 200, body)
+            state = self.state()
+            self.assertEqual((bool(early(state)), [e["date"] for e in state["early_done"]]), (not done, ["2027-01-05"] if done else []))
+        self.assertEqual(state["options"][0]["date"], "2027-01-15")
+        common_guide = self.root / "documents" / "applications" / KEY / "guide.json"
+        plan_data.sync_guide(self.root, KEY, plan_data.load_guide(common_guide))  # a rebuilt guide keeps the tick
+        self.assertFalse(early(self.state()))
+        for body in ({"key": "other", "date": "2027-01-05", "done": True}, {"key": KEY, "date": "2027-01-06", "done": True},
+                     {"key": KEY, "date": "2027-01-05", "done": 1}):
+            self.assertEqual(self.request("/api/early", "POST", body)[0], 400, body)
+
+    def test_the_address_works_once(self):
+        code = self.server.code
+        self.assertNotEqual(code, self.server.token)
+        ask = lambda value, **headers: self.request("/api/start", "POST", {"code": value}, token=False, **headers)[:2]
+        self.assertEqual(ask("wrong")[0], 403)
+        self.assertEqual(ask(code, Origin="https://evil.example")[0], 403)
+        self.assertEqual(ask(code, Host="evil.example")[0], 403)
+        status, body = ask(code)
+        self.assertEqual((status, json.loads(body)), (200, {"token": self.server.token}))
+        self.assertEqual(ask(code)[0], 403)
 
     def test_rejected_is_shown_with_one_next_option(self):
         self.put({KEY: saved(), "two": saved(title="Second", score=60)}, [self.application(status="rejected", last_news="2026-12-20")], guide=False)

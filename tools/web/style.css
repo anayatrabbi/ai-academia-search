@@ -19,6 +19,7 @@ p{margin:.35rem 0}a{color:var(--accent)}
 .row>div{min-width:0;flex:1 1 15rem}
 .btn{display:inline-block;border:1px solid var(--accent);background:var(--accent);color:var(--card);font:inherit;font-weight:600;padding:.55rem .95rem;border-radius:8px;cursor:pointer;min-height:44px;text-decoration:none;margin:.15rem 0}
 .btn.quiet{background:none;color:var(--accent)}
+p>.btn{margin-left:.5rem}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 input{accent-color:var(--accent)}
 label.tick{display:flex;gap:.7rem;padding:.65rem 0;border-bottom:1px solid var(--line);cursor:pointer}
