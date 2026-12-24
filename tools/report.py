@@ -106,7 +106,7 @@ def check_guide(g):
             if last and finish < last:
                 errors.append(f"{at}: finish_by is earlier than the step before it")
             last = finish
-        for sentence in [s for d in do for s in re.split(r"(?<=[.!?])\s+", d)]:
+        for sentence in [s for d in do for s in re.split(r"(?<=[.!?।])\s+", d)]:
             if len(sentence.split()) > LONG_SENTENCE:
                 warnings.append(f"{at}: split this long sentence: {sentence[:70]}...")
     if not before:
@@ -194,62 +194,91 @@ def listing(items):
     return "<ul>" + "".join(f"<li>{e(i)}</li>" for i in items) + "</ul>"
 
 
+def headings(language):
+    """(say, date) for the guide's own words. The guide's content is written in its language already.
+
+    Fact labels stay English in guide.json, because the screens look for them, and are translated here.
+    """
+    if not str(language).lower().startswith("bn"):
+        return (lambda text, **values: text.format(**values) if values else text), nice
+    words = read_json(Path(__file__).resolve().parent / "guide_bn.json")
+    digits = str.maketrans("0123456789", words["digits"])
+
+    def say(text, **values):
+        said = words.get(text, text)
+        return said.format(**{k: str(v).translate(digits) if isinstance(v, int) else v for k, v in values.items()}) if values else said
+
+    def when(value):
+        day = parse_day(value)
+        return f"{day.day} {words['months'][day.month - 1]} {day.year}".translate(digits) if day else ""
+    return say, when
+
+
 def render_guide(g):
+    t, date_of = headings(g.get("language", "en"))
     due = parse_day(g.get("deadline"))
     days = (due - parse_day(g["prepared"])).days if due else None
     first = g["steps"][0]
     out = [f'<p class="soft">{place(g)}</p><h1>{e(g["title"])}</h1>',
            f'<p>{e(g["summary"])}</p>',
            f'<div class="card"><p class="big">{e(g["verdict"])}</p>'
-           + (f'<p>Deadline: <strong>{nice(g["deadline"])}</strong>, {days} days after this guide was written.</p>' if due else "")
+           + (f'<p>{t("Deadline:")} <strong>{date_of(g["deadline"])}</strong>, {t("{days} days after this guide was written.", days=days)}</p>' if due else "")
            + (f'<p>{e(g["deadline_note"])}</p>' if g.get("deadline_note") else "") + "</div>",
-           f'<div class="card next"><p class="soft small">Do this first</p><p class="big">{e(first["title"])}</p><p>{e(first["do"][0])}</p></div>',
-           "<h2>Key facts</h2>"]
-    label = {"verified": '<span class="good">Checked</span>', "unverified": '<span class="warn">Not confirmed</span>',
-             "estimate": '<span class="warn">Estimate</span>'}
-    out.append(table(("What", "Answer", "Source"), [
-        (e(f["label"]), e(f["value"]), label[f["status"]] + (" " + link(f["source_url"], "see page") if f.get("source_url") else ""))
+           f'<div class="card next"><p class="soft small">{t("Do this first")}</p><p class="big">{e(first["title"])}</p><p>{e(first["do"][0])}</p></div>',
+           f"<h2>{t('Key facts')}</h2>"]
+    label = {status: f'<span class="{tone}">{t(text)}</span>' for status, tone, text in
+             (("verified", "good", "Checked"), ("unverified", "warn", "Not confirmed"), ("estimate", "warn", "Estimate"))}
+    out.append(table((t("What"), t("Answer"), t("Source")), [
+        (e(t(f["label"])), e(f["value"]), label[f["status"]] + (" " + link(f["source_url"], t("see page")) if f.get("source_url") else ""))
         for f in g["facts"]]))
     tone = {"met": "good", "fixable": "warn", "unclear": "warn", "not_met": "bad"}
-    out.append("<h2>Can you apply?</h2>" + table(("They ask for", "You have", "Result"), [
-        (e(i["requirement"]), e(i["you"]), f'<span class="{tone[i["status"]]}">{MATCH[i["status"]]}</span>'
+    out.append(f"<h2>{t('Can you apply?')}</h2>" + table((t("They ask for"), t("You have"), t("Result")), [
+        (e(i["requirement"]), e(i["you"]), f'<span class="{tone[i["status"]]}">{t(MATCH[i["status"]])}</span>'
          + (f'<br>{e(i["action"])}' if i.get("action") else "")) for i in g["eligibility"]]))
-    out.append('<h2>What to do, step by step</h2><p class="soft">Tick a step when it is done. <span id="progress"></span></p>')
+    out.append(f'<h2>{t("What to do, step by step")}</h2><p class="soft">{t("Tick a step when it is done.")} <span id="progress"></span></p>')
     for n, s in enumerate(g["steps"], 1):
         key = e(f"{g['title']}|{g['prepared']}|{n}")
-        when = f'Finish by {nice(s["finish_by"])}' if s.get("finish_by") else e(s["when"])
-        parts = [f'<section class="step"><label><input type="checkbox" data-k="{key}"><span><h3>Step {n}. {e(s["title"])}</h3>'
-                 f'<span class="soft small">{when}{", time needed: " + e(s["takes"][:1].lower() + s["takes"][1:]) if s.get("takes") else ""}</span></span></label><div class="body">']
+        when = t("Finish by {date}", date=date_of(s["finish_by"])) if s.get("finish_by") else e(s["when"])
+        takes = f', {t("time needed:")} {e(s["takes"][:1].lower() + s["takes"][1:])}' if s.get("takes") else ""
+        parts = [f'<section class="step"><label><input type="checkbox" data-k="{key}"><span><h3>{t("Step {n}.", n=n)} {e(s["title"])}</h3>'
+                 f'<span class="soft small">{when}{takes}</span></span></label><div class="body">']
         if s.get("why"):
             parts.append(f'<p>{e(s["why"])}</p>')
         parts.append("<ol>" + "".join(f"<li>{e(d)}</li>" for d in s["do"]) + "</ol>")
         for name, title in (("need", "You need"), ("cost", "Cost")):
             if s.get(name):
-                parts.append(f"<p><strong>{title}:</strong> {e(s[name])}</p>")
+                parts.append(f"<p><strong>{t(title)}:</strong> {e(s[name])}</p>")
         if s.get("link"):
-            parts.append(f'<p><strong>Where:</strong> {link(s["link"])}</p>')
+            parts.append(f'<p><strong>{t("Where:")}</strong> {link(s["link"])}</p>')
         if s.get("warning"):
-            parts.append(f'<p class="warn">Careful: {e(s["warning"])}</p>')
-        out.append("".join(parts) + f'<p><strong>Done when:</strong> {e(s["done_when"])}</p></div></section>')
+            parts.append(f'<p class="warn">{t("Careful:")} {e(s["warning"])}</p>')
+        out.append("".join(parts) + f'<p><strong>{t("Done when:")}</strong> {e(s["done_when"])}</p></div></section>')
     if g.get("documents"):
         tone = {"ready": "good", "todo": "warn", "optional": "soft"}
-        out.append("<h2>Documents</h2>" + table(("Document", "How to get it", "Status"), [
-            (e(d["name"]), e(d["how"]), f'<span class="{tone[d["status"]]}">{DOC_STATUS[d["status"]]}</span>') for d in g["documents"]]))
+        out.append(f"<h2>{t('Documents')}</h2>" + table((t("Document"), t("How to get it"), t("Status")), [
+            (e(d["name"]), e(d["how"]), f'<span class="{tone[d["status"]]}">{t(DOC_STATUS[d["status"]])}</span>') for d in g["documents"]]))
     if g.get("costs"):
-        out.append("<h2>Money</h2>" + table(("Item", "Amount", "Who pays"), [
+        out.append(f"<h2>{t('Money')}</h2>" + table((t("Item"), t("Amount"), t("Who pays")), [
             (e(c["item"]), e(c["amount"]), e(c.get("who_pays"))) for c in g["costs"]]))
     for name, title in (("watch_out", "Watch out for"), ("ask_them", "Questions to ask before you apply")):
         if g.get(name):
-            out.append(f"<h2>{title}</h2>{listing(g[name])}")
+            out.append(f"<h2>{t(title)}</h2>{listing(g[name])}")
     if g.get("glossary"):
-        out.append("<h2>Words explained</h2>" + table(("Word", "Meaning"), [(e(w["term"]), e(w["meaning"])) for w in g["glossary"]]))
-    out.append("<h2>Sources</h2><ul>" + "".join(
-        f'<li>{link(s["url"], s["title"])} ' + (f'<span class="soft small">checked {nice(s["checked"])}</span></li>' if s["checked"]
-                                                 else '<span class="warn small">not opened</span></li>')
+        out.append(f"<h2>{t('Words explained')}</h2>" + table((t("Word"), t("Meaning")), [(e(w["term"]), e(w["meaning"])) for w in g["glossary"]]))
+    out.append(f"<h2>{t('Sources')}</h2><ul>" + "".join(
+        f'<li>{link(s["url"], s["title"])} ' + (f'<span class="soft small">{t("checked {date}", date=date_of(s["checked"]))}</span></li>' if s["checked"]
+                                                 else f'<span class="warn small">{t("not opened")}</span></li>')
         for s in g["sources"]) + "</ul>")
-    out.append(f'<p class="soft small">Written {nice(g["prepared"])}. Rules and dates change. Open the official page again before you pay or submit. '
-               "This is guidance, not a promise of admission, funding or a visa.</p>")
-    return page(f'{g["title"]}: application guide', "\n".join(out), script=SCRIPT, lang=g.get("language", "en"))
+    written = t("Written {date}. Rules and dates change. Open the official page again before you pay or submit. "
+                "This is guidance, not a promise of admission, funding or a visa.", date=date_of(g["prepared"]))
+    out.append(f'<p class="soft small">{written}</p>')
+    counted = t("{done} of {total} steps done")
+    script = SCRIPT
+    if counted != "{done} of {total} steps done":
+        script = SCRIPT.replace("boxes.filter(b=>b.checked).length+' of '+boxes.length+' steps done'",
+                                f"'{counted}'.replace('{{done}}',boxes.filter(b=>b.checked).length.toLocaleString('bn-BD'))"
+                                ".replace('{total}',boxes.length.toLocaleString('bn-BD'))")
+    return page(f'{g["title"]}: {t("application guide")}', "\n".join(out), script=script, lang=g.get("language", "en"))
 
 
 FUND = {"full": "Full funding", "partial": "Part funding", "tuition_only": "Tuition only", "none": "No funding", "unknown": "Funding not confirmed"}
