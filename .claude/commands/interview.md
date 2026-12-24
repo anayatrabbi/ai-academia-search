@@ -5,7 +5,10 @@ description: Practise for a scholarship, admission or visa interview
 
 Input `$ARGUMENTS`: the name of one of your applications, and optionally `visa`.
 
-1. `python tools/tracker.py list`. Match the application. Read its folder: the guide and the exact documents that were sent. Answers must agree with them.
+1. `python tools/tracker.py list`. Match the application. Read its folder: the guide, and
+   what was sent: `python tools/tracker.py sent --key <key>` lists the copies; read the files of the newest one, not the drafts beside
+   them, which may have changed since. If `unchanged` is false, say so. No copy: ask the student for what they sent, and say that
+   you cannot be sure a draft is the same. Answers must agree with what was sent. Earlier feedback: `tracker.py record --key <key>`.
 2. Ask the date, format, length, language and who will be there. Skip what is known.
 3. Read `.claude/skills/academic-assistant/interview.md`. Look at the official site for how the interview is run and scored. Mark reports from past candidates as unofficial.
 4. Write `documents/applications/<key>/interview.md`: ten likely questions, for each the true story from the profile to use and the point to make; the two hardest
