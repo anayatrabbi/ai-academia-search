@@ -43,6 +43,10 @@ h2.tight{margin:0 0 .4rem}
 .step{border-bottom:1px solid var(--line);padding-bottom:.4rem}.step:last-child{border:0}.step label.tick{border:0}
 .step details{margin-left:2.05rem}
 details+details{border-top:1px solid var(--line);margin-top:.4rem;padding-top:.4rem}
+.entry{border-top:1px solid var(--line);padding:.5rem 0}
+select,.filters input,label.field select{font:inherit;padding:.4rem;min-height:44px;max-width:100%;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+label.field{display:flex;flex-direction:column;gap:.2rem;font-size:.9rem;max-width:20rem}
+.filters .btn{align-self:flex-end}
 .buttons{display:flex;gap:.5rem;flex-wrap:wrap}
 .lane{display:grid;grid-template-columns:13rem minmax(0,1fr);gap:.8rem;align-items:center;padding:.7rem 0;border-bottom:1px solid var(--line)}
 .lane.head{padding-top:0}

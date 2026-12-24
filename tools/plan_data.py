@@ -181,32 +181,38 @@ def cmd_tick(args):
     return 0
 
 
+def set_paper(root, name, status):
+    with locked(store_path(root, "papers")):
+        papers = read_store(root, "papers")
+        paper = papers.setdefault(slugify(name), {"name": name, "needed_by": {}})
+        paper.update(status=status, set_by_student=True)
+        save_store(root, "papers", papers)
+    return paper
+
+
 def cmd_paper(args):
-    ident = slugify(args.name)
-    with locked(store_path(args.root, "papers")):
-        papers = read_store(args.root, "papers")
-        paper = papers.setdefault(ident, {"name": args.name, "needed_by": {}})
-        paper.update(status=args.status, set_by_student=True)
-        save_store(args.root, "papers", papers)
-    show(paper)
+    show(set_paper(args.root, args.name, args.status))
     return 0
 
 
-def cmd_referee(args):
-    if bool(args.key) != bool(args.status):
+def set_referee(root, name, today, role=None, key=None, status=None):
+    if bool(key) != bool(status):
         raise UserError("--key and --status go together")
-    if not norm(args.name):
+    if not norm(name):
         raise UserError("--name is empty")
-    ident = slugify(args.name)
-    with locked(store_path(args.root, "referees")):
-        referees = read_store(args.root, "referees")
-        person = referees.setdefault(ident, {"name": args.name, "role": "", "applications": {}})
-        if args.role:
-            person["role"] = args.role
-        if args.key:
-            person["applications"][args.key] = {"status": args.status, "since": args.today.isoformat()}
-        save_store(args.root, "referees", referees)
-    show(person)
+    with locked(store_path(root, "referees")):
+        referees = read_store(root, "referees")
+        person = referees.setdefault(slugify(name), {"name": name, "role": "", "applications": {}})
+        if role:
+            person["role"] = role
+        if key:
+            person["applications"][key] = {"status": status, "since": today.isoformat()}
+        save_store(root, "referees", referees)
+    return person
+
+
+def cmd_referee(args):
+    show(set_referee(args.root, args.name, args.today, args.role, args.key, args.status))
     return 0
 
 
